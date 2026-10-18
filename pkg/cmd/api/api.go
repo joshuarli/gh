@@ -19,7 +19,6 @@ import (
 	"github.com/cli/cli/v2/api"
 	fd "github.com/cli/cli/v2/internal/featuredetection"
 	"github.com/cli/cli/v2/internal/gh"
-	"github.com/cli/cli/v2/internal/gh/ghtelemetry"
 	"github.com/cli/cli/v2/internal/ghinstance"
 	"github.com/cli/cli/v2/internal/ghrepo"
 	"github.com/cli/cli/v2/pkg/cmd/factory"
@@ -27,7 +26,7 @@ import (
 	"github.com/cli/cli/v2/pkg/iostreams"
 	"github.com/cli/cli/v2/pkg/jsoncolor"
 	"github.com/cli/go-gh/v2/pkg/jq"
-	"github.com/cli/go-gh/v2/pkg/template"
+	"github.com/cli/cli/v2/internal/template"
 	"github.com/spf13/cobra"
 )
 
@@ -45,7 +44,6 @@ type ApiOptions struct {
 	HttpClient        func(api.HTTPClientOptions) (*http.Client, error)
 	FactoryHttpClient func() (*http.Client, error)
 	IO                *iostreams.IOStreams
-	TelemetryDisabler ghtelemetry.Disabler
 
 	Hostname            string
 	RequestMethod       string
@@ -78,7 +76,6 @@ func NewCmdApi(f *cmdutil.Factory, runF func(*ApiOptions) error) *cobra.Command 
 		HttpClient:        api.NewHTTPClient,
 		FactoryHttpClient: f.HttpClient,
 		IO:                f.IOStreams,
-		TelemetryDisabler: f.TelemetryDisabler,
 	}
 
 	cmd := &cobra.Command{
@@ -415,7 +412,6 @@ func apiRun(opts *ApiOptions) error {
 		Log:               log,
 		LogColorize:       opts.IO.ColorEnabled(),
 		LogVerboseHTTP:    opts.Verbose,
-		TelemetryDisabler: opts.TelemetryDisabler,
 	})
 	if err != nil {
 		return err
