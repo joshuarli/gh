@@ -100,15 +100,20 @@ func NewCmdView(f *cmdutil.Factory, runF func(*ViewOptions) error) *cobra.Comman
 	return cmd
 }
 
-var defaultFields = []string{
+var rawFields = []string{
 	"url", "number", "title", "state", "body", "author", "autoMergeRequest",
-	"isDraft", "maintainerCanModify", "mergeable", "additions", "deletions", "commitsCount",
-	"baseRefName", "headRefName", "headRepositoryOwner", "headRepository", "isCrossRepository",
+	"isDraft", "additions", "deletions",
 	"reviewRequests", "reviews", "assignees", "labels", "projectCards", "projectItems", "milestone",
-	"comments", "reactionGroups", "createdAt", "statusCheckRollup",
 }
 
+var defaultFields = slices.Concat(rawFields, []string{
+	"maintainerCanModify", "mergeable", "commitsCount",
+	"baseRefName", "headRefName", "headRepositoryOwner", "headRepository", "isCrossRepository",
+	"comments", "reactionGroups", "createdAt", "statusCheckRollup",
+})
+
 func viewRun(opts *ViewOptions) error {
+	connectedToTerminal := opts.IO.IsStdoutTTY()
 	findOptions := shared.FindOptions{
 		Selector: opts.SelectorArg,
 		Fields:   defaultFields,
@@ -123,13 +128,13 @@ func viewRun(opts *ViewOptions) error {
 		if opts.InvokingAgent != "" && !slices.Contains(findOptions.Fields, "state") {
 			findOptions.Fields = slices.Concat(findOptions.Fields, []string{"state"})
 		}
+	} else if !connectedToTerminal && !opts.Comments {
+		findOptions.Fields = rawFields
 	}
 	pr, baseRepo, err := opts.Finder.Find(findOptions)
 	if err != nil {
 		return err
 	}
-
-	connectedToTerminal := opts.IO.IsStdoutTTY()
 
 	if opts.BrowserMode {
 		openURL := pr.URL
