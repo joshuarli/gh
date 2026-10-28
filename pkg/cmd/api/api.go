@@ -19,12 +19,12 @@ import (
 	"github.com/cli/cli/v2/internal/gh"
 	"github.com/cli/cli/v2/internal/ghinstance"
 	"github.com/cli/cli/v2/internal/ghrepo"
+	"github.com/cli/cli/v2/internal/template"
 	"github.com/cli/cli/v2/pkg/cmd/factory"
 	"github.com/cli/cli/v2/pkg/cmdutil"
 	"github.com/cli/cli/v2/pkg/iostreams"
 	"github.com/cli/cli/v2/pkg/jsoncolor"
 	"github.com/cli/go-gh/v2/pkg/jq"
-	"github.com/cli/cli/v2/internal/template"
 	"github.com/spf13/cobra"
 )
 
@@ -398,14 +398,14 @@ func apiRun(opts *ApiOptions) error {
 		log = opts.IO.Out
 	}
 	httpClient, err := opts.HttpClient(api.HTTPClientOptions{
-		AppVersion:        opts.AppVersion,
-		InvokingAgent:     opts.InvokingAgent,
-		CacheTTL:          opts.CacheTTL,
-		RefreshingConfig:  cfg.Authentication(),
-		EnableCache:       opts.CacheTTL > 0,
-		Log:               log,
-		LogColorize:       opts.IO.ColorEnabled(),
-		LogVerboseHTTP:    opts.Verbose,
+		AppVersion:       opts.AppVersion,
+		InvokingAgent:    opts.InvokingAgent,
+		CacheTTL:         opts.CacheTTL,
+		RefreshingConfig: cfg.Authentication(),
+		EnableCache:      opts.CacheTTL > 0,
+		Log:              log,
+		LogColorize:      opts.IO.ColorEnabled(),
+		LogVerboseHTTP:   opts.Verbose,
 	})
 	if err != nil {
 		return err
