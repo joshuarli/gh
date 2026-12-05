@@ -337,6 +337,9 @@ jobs:
             chmod 0755 "$f"
             tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cJf "$f.tar.xz" -C dist "$(basename "$f")"
           done
+          cd dist
+          sha256sum *.tar.xz | LC_ALL=C sort -k2 > SHA256SUMS
+          sha256sum -c SHA256SUMS
 
       - name: Write release notes
         env:
@@ -366,4 +369,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: release-${{ github.sha }}
-        run: gh release create "$RELEASE_TAG" dist/*.tar.xz --repo "$GITHUB_REPOSITORY" --prerelease --notes-file "$RUNNER_TEMP/release-notes.md" --target "$GITHUB_SHA" --title "$RELEASE_TAG"
+        run: gh release create "$RELEASE_TAG" dist/*.tar.xz dist/SHA256SUMS --repo "$GITHUB_REPOSITORY" --prerelease --notes-file "$RUNNER_TEMP/release-notes.md" --target "$GITHUB_SHA" --title "$RELEASE_TAG"
