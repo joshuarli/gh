@@ -24,7 +24,7 @@ Darwin binaries are cross-compiled on Linux. The workflow does not sign or notar
 
 Before `go build`, the workflow runs `bash ./script/licenses "$GOOS" "$GOARCH"` for that matrix entry, the same hook `.goreleaser.yml` uses, so `report.txt` is embedded.
 
-The workflow packages each binary in a deterministic `.tar.xz` archive and publishes a GitHub pre-release on this repository. The tag is `release-<full git sha>`, and the release targets that commit.
+The workflow packages each binary in a deterministic `.tar.xz` archive, writes a `SHA256SUMS` file with one `<sha256>  <archive>` line per archive sorted by file name, checks it with `sha256sum -c`, and publishes the archives and `SHA256SUMS` as a GitHub pre-release on this repository. The tag is `release-<full git sha>`, and the release targets that commit.
 
 ## Local build
 
