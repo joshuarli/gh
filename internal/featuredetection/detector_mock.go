@@ -36,6 +36,14 @@ func (md *DisabledDetectorMock) ActionsFeatures() (ActionsFeatures, error) {
 	return ActionsFeatures{}, nil
 }
 
+func (md *DisabledDetectorMock) AuthFeatures() (AuthFeatures, error) {
+	return AuthFeatures{}, nil
+}
+
+func (md *DisabledDetectorMock) EventsFeatures() (EventsFeatures, error) {
+	return EventsFeatures{}, nil
+}
+
 type EnabledDetectorMock struct{}
 
 func (md *EnabledDetectorMock) IssueFeatures() (IssueFeatures, error) {
@@ -72,6 +80,14 @@ func (md *EnabledDetectorMock) ActionsFeatures() (ActionsFeatures, error) {
 	return ActionsFeatures{
 		DispatchRunDetails: true,
 	}, nil
+}
+
+func (md *EnabledDetectorMock) AuthFeatures() (AuthFeatures, error) {
+	return AuthFeatures{ExpiringTokens: true}, nil
+}
+
+func (md *EnabledDetectorMock) EventsFeatures() (EventsFeatures, error) {
+	return EventsFeatures{Subscriptions: true}, nil
 }
 
 type AdvancedIssueSearchDetectorMock struct {

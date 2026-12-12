@@ -23,11 +23,12 @@ var HelpTopics = []helpTopic{
 		short: "Environment variables that can be used with gh",
 		long: heredoc.Docf(`
 			%[1]sGH_TOKEN%[1]s, %[1]sGITHUB_TOKEN%[1]s (in order of precedence): an authentication token that will be used when
-			a command targets either %[1]sgithub.com%[1]s or a subdomain of %[1]sghe.com%[1]s. Setting this avoids being prompted to
-			authenticate and takes precedence over previously stored credentials.
+			a command targets %[1]sgithub.com%[1]s, a subdomain of %[1]sghe.com%[1]s, or %[1]sgithub.localhost%[1]s. Setting this avoids
+			being prompted to authenticate and takes precedence over previously stored credentials.
 
 			%[1]sGH_ENTERPRISE_TOKEN%[1]s, %[1]sGITHUB_ENTERPRISE_TOKEN%[1]s (in order of precedence): an authentication
-			token that will be used when a command targets a GitHub Enterprise Server host.
+			token that will be used when a command targets a GitHub Enterprise Server host. %[1]sgh%[1]s treats any host other
+			than %[1]sgithub.com%[1]s, a subdomain of %[1]sghe.com%[1]s, or %[1]sgithub.localhost%[1]s as a GitHub Enterprise Server host.
 
 			%[1]sGH_HOST%[1]s: specify the GitHub hostname for commands where a hostname has not been provided, or
 			cannot be inferred from the context of a local Git repository. If this host was previously
@@ -88,6 +89,11 @@ var HelpTopics = []helpTopic{
 
 			%[1]sGH_SPINNER_DISABLED%[1]s: set to a truthy value to replace the spinner animation with
 			a textual progress indicator.
+
+			%[1]sGH_REFRESH_LOG_PATH%[1]s: the file, or the directory to hold %[1]srefresh.log%[1]s, where gh keeps
+			a local log of token refresh attempts to share when reporting sign-in problems. A path that is not an
+			existing directory is used as the log file. Takes precedence over the %[1]srefresh_log_path%[1]s
+			configuration. The log is off when neither is set.
 		`, "`"),
 	},
 	{

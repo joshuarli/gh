@@ -57,6 +57,13 @@ generate_licenses() {
         --ignore github.com/alecthomas/chroma/v2 \
         --force
 
+    local lock_dir="${output_dir}/third-party/github.com/github/gh-actions-lock"
+    mkdir -p "$lock_dir"
+    cp internal/actionslock/LICENSE "$lock_dir/"
+    local repo tag commit
+    read -r repo tag commit < internal/actionslock/PROVENANCE
+    printf 'github.com/github/gh-actions-lock (%s) - MIT - %s/blob/%s/LICENSE\n' "$tag" "$repo" "$commit" >> "${output_dir}/report.txt"
+
     # Remove everything except LICENSE and NOTICE files. go-licenses save copies
     # entire dependency directories, including Go source code.
     if [ -d "${output_dir}/third-party" ]; then

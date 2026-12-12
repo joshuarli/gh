@@ -38,6 +38,7 @@ func New(appVersion string, invokingAgent string, cfgFunc func() (gh.Config, err
 
 	f.IOStreams = ios
 	f.HttpClient = HttpClientFunc(cfgFunc, ios, appVersion, invokingAgent)
+	f.OAuthAppHttpClient = oauthAppHttpClientFunc(appVersion, invokingAgent)
 	f.PlainHttpClient = plainHttpClientFunc(ios, appVersion, invokingAgent)
 	f.GitClient = newGitClient(f) // Depends on IOStreams, and Executable
 	f.Remotes = remotesFunc(f)    // Depends on Config, and GitClient
@@ -339,4 +340,15 @@ func SSOURL() string {
 		return ""
 	}
 	return m[1]
+}
+
+func oauthAppHttpClientFunc(appVersion, invokingAgent string) func() (*http.Client, error) {
+	return func() (*http.Client, error) {
+		return api.NewHTTPClient(api.HTTPClientOptions{
+			AppVersion:         appVersion,
+			InvokingAgent:      invokingAgent,
+			SkipDefaultHeaders: true,
+			LogHeadlineOnly:    true,
+		})
+	}
 }

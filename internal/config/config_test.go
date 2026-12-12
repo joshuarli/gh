@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -222,5 +223,7 @@ func requireNoKey(t *testing.T, cfg *ghConfig.Config, keys []string) {
 
 func newTestAuthConfig(t *testing.T) *AuthConfig {
 	cfg, _ := NewIsolatedTestConfig(t, "")
-	return cfg.Authentication().(*AuthConfig)
+	auth := cfg.Authentication().(*AuthConfig)
+	auth.sleep = func(time.Duration) {}
+	return auth
 }

@@ -29,6 +29,8 @@ linters:
     # - staticcheck
     # - errcheck
   exclusions:
+    paths:
+      - internal/actionslock/
     rules:
       - path: _test\.go$
         linters:
@@ -60,6 +62,9 @@ linters:
 formatters:
   enable:
     - gofmt
+  exclusions:
+    paths:
+      - internal/actionslock/
 
 issues:
   max-issues-per-linter: 0

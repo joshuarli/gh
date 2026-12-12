@@ -1,20 +1,27 @@
 package config
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/cli/cli/v2/internal/flock"
 	"github.com/cli/cli/v2/internal/gh"
 	ghmock "github.com/cli/cli/v2/internal/gh/mock"
 	"github.com/cli/cli/v2/internal/keyring"
+	ghConfig "github.com/cli/go-gh/v2/pkg/config"
 	"github.com/stretchr/testify/require"
 )
 
@@ -384,6 +391,167 @@ func TestLogoutAcquiresRefreshLock(t *testing.T) {
 	require.True(t, unlocked, "logout must release the shared refresh lock")
 }
 
+func TestLogoutWithCredential(t *testing.T) {
+	callbackErr := errors.New("revocation failed")
+	lockErr := errors.New("locking unavailable")
+	reloadErr := errors.New("cannot reload")
+	tests := []struct {
+		name         string
+		secure       bool
+		refreshable  bool
+		callbackErr  error
+		lockErr      error
+		reloadErr    error
+		removeUser   bool
+		removeToken  bool
+		wantErr      string
+		wantCallback bool
+		replace      bool
+		invalidPair  bool
+	}{
+		{name: "fresh plaintext credential", wantCallback: true},
+		{name: "fresh keyring credential", secure: true, wantCallback: true},
+		{name: "fresh plaintext refreshable credential", refreshable: true, wantCallback: true},
+		{name: "fresh keyring refreshable credential", secure: true, refreshable: true, wantCallback: true},
+		{name: "failed revocation retains plaintext pair", refreshable: true, callbackErr: callbackErr, wantErr: "revocation failed", wantCallback: true},
+		{name: "failed revocation retains keyring pair", secure: true, refreshable: true, callbackErr: callbackErr, wantErr: "revocation failed", wantCallback: true},
+		{name: "failed revocation retains replacement plaintext pair", refreshable: true, replace: true, callbackErr: callbackErr, wantErr: "revocation failed", wantCallback: true},
+		{name: "failed revocation retains replacement keyring pair", secure: true, refreshable: true, replace: true, callbackErr: callbackErr, wantErr: "revocation failed", wantCallback: true},
+		{name: "replacement proceeds without the advisory lock", refreshable: true, replace: true, lockErr: lockErr, wantCallback: true},
+		{name: "failed revocation retains renewed keyring pair without advisory locking", secure: true, refreshable: true, replace: true, lockErr: lockErr, callbackErr: callbackErr, wantErr: "revocation failed", wantCallback: true},
+		{name: "read-only state directory does not prevent saving the replacement", refreshable: true, replace: true, lockErr: &fs.PathError{Op: "mkdir", Path: "state", Err: syscall.EROFS}, callbackErr: callbackErr, wantErr: "revocation failed", wantCallback: true},
+		{name: "replacement requires a refreshable original credential", replace: true, wantErr: "cannot replace a non-refreshable logout credential", wantCallback: true},
+		{name: "incomplete replacement preserves the original pair", refreshable: true, replace: true, invalidPair: true, wantErr: "refresh token is empty", wantCallback: true},
+		{name: "callback can reject an unavailable lock", lockErr: lockErr, callbackErr: lockErr, wantErr: "locking unavailable", wantCallback: true},
+		{name: "callback can allow local cleanup without the advisory lock", lockErr: lockErr, wantCallback: true},
+		{name: "failed reload retains credentials", reloadErr: reloadErr, wantErr: "could not reload configuration: cannot reload"},
+		{name: "removed selection does not remove another account", removeUser: true, wantErr: "not logged in to github.com account test-user"},
+		{name: "lookup failure does not use active token", removeToken: true, wantErr: "no token found for 'test-user'"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			authCfg := newTestAuthConfig(t)
+			_, err := authCfg.Login("github.com", "other-user", "other-token", "https", false)
+			require.NoError(t, err)
+			if tt.refreshable {
+				_, err = authCfg.LoginRefreshable("github.com", "test-user",
+					gh.Credential{Token: "gho_old", RefreshToken: "ghr_old"}, "https", tt.secure)
+			} else {
+				_, err = authCfg.Login("github.com", "test-user", "gho_old", "https", tt.secure)
+			}
+			require.NoError(t, err)
+
+			locked, unlocked := false, false
+			authCfg.acquireRefreshLock = func(context.Context, string) (func(), error) {
+				if tt.lockErr != nil {
+					return nil, tt.lockErr
+				}
+				locked = true
+				return func() { locked, unlocked = false, true }, nil
+			}
+			authCfg.reloadConfig = func() error {
+				if tt.reloadErr != nil {
+					return tt.reloadErr
+				}
+				if tt.removeUser {
+					return authCfg.cfg.Remove([]string{hostsKey, "github.com", usersKey, "test-user"})
+				}
+				if tt.removeToken {
+					return authCfg.cfg.Remove([]string{hostsKey, "github.com", usersKey, "test-user", oauthTokenKey})
+				}
+				if !locked {
+					return nil
+				}
+				if tt.refreshable {
+					credential := gh.Credential{Token: "gho_fresh", RefreshToken: "ghr_fresh"}
+					if tt.secure {
+						setRefreshableKeyring(t, "github.com", "test-user", credential)
+					} else {
+						authCfg.setRefreshableInConfig("github.com", "test-user", credential)
+					}
+				} else if tt.secure {
+					require.NoError(t, keyring.Set(keyringServiceName("github.com"), "test-user", "gho_fresh"))
+				} else {
+					authCfg.cfg.Set([]string{hostsKey, "github.com", usersKey, "test-user", oauthTokenKey}, "gho_fresh")
+				}
+				return nil
+			}
+			called, replacementSaved := false, false
+			err = authCfg.LogoutWithCredential("github.com", "test-user", func(credential gh.Credential, callbackLockErr error, save func(gh.RefreshableCredential) error) error {
+				called = true
+				require.Equal(t, tt.lockErr == nil, locked)
+				require.ErrorIs(t, callbackLockErr, tt.lockErr)
+				require.False(t, authCfg.refreshMu.TryLock())
+				wantToken := "gho_fresh"
+				if tt.lockErr != nil {
+					wantToken = "gho_old"
+				}
+				require.Equal(t, wantToken, credential.Token)
+				if tt.refreshable {
+					wantRefresh := "ghr_fresh"
+					if tt.lockErr != nil {
+						wantRefresh = "ghr_old"
+					}
+					require.Equal(t, wantRefresh, credential.RefreshToken)
+				}
+				require.Contains(t, authCfg.UsersForHost("github.com"), "test-user")
+				if tt.replace {
+					replacement := gh.RefreshableCredential{AccessToken: "gho_rotated", RefreshToken: "ghr_rotated"}
+					if tt.invalidPair {
+						replacement.RefreshToken = ""
+					}
+					if err := save(replacement); err != nil {
+						return err
+					}
+					replacementSaved = true
+					require.Equal(t, tt.lockErr == nil, locked)
+					stored, err := authCfg.TokenForUser("github.com", "test-user")
+					require.NoError(t, err)
+					require.Equal(t, replacement.AccessToken, stored.Token)
+					require.Equal(t, replacement.RefreshToken, stored.RefreshToken)
+					require.Equal(t, credential.Source, stored.Source)
+				}
+				return tt.callbackErr
+			})
+			require.Equal(t, tt.wantCallback, called)
+			require.False(t, locked)
+			require.Equal(t, tt.lockErr == nil, unlocked)
+			if tt.wantErr != "" {
+				require.EqualError(t, err, tt.wantErr)
+				require.Contains(t, authCfg.UsersForHost("github.com"), "other-user")
+				if !tt.removeUser && !tt.removeToken {
+					credential, err := authCfg.TokenForUser("github.com", "test-user")
+					require.NoError(t, err)
+					wantToken := "gho_fresh"
+					if tt.lockErr != nil || tt.reloadErr != nil {
+						wantToken = "gho_old"
+					}
+					if replacementSaved {
+						wantToken = "gho_rotated"
+					}
+					require.Equal(t, wantToken, credential.Token)
+					if tt.refreshable {
+						wantRefresh := "ghr_fresh"
+						if tt.lockErr != nil || tt.reloadErr != nil {
+							wantRefresh = "ghr_old"
+						}
+						if replacementSaved {
+							wantRefresh = "ghr_rotated"
+						}
+						require.Equal(t, wantRefresh, credential.RefreshToken)
+					}
+				}
+			} else {
+				require.NoError(t, err)
+				require.Equal(t, []string{"other-user"}, authCfg.UsersForHost("github.com"))
+				_, err = authCfg.TokenForUser("github.com", "test-user")
+				require.Error(t, err)
+				require.Equal(t, "other-token", authCfg.ActiveToken("github.com").Token)
+			}
+		})
+	}
+}
+
 func TestLogoutReloadsFreshConfigBeforeRemovingCredentials(t *testing.T) {
 	// A concurrent refresh can persist a rotated credential while logout is in flight. Because logout reloads the
 	// freshest config under the lock before deleting, it sees and removes whatever the refresh just wrote. Pin that
@@ -731,7 +899,7 @@ func TestWithFreshConfigUnderLockInvokesReloadBeforeFn(t *testing.T) {
 		return nil
 	}
 
-	err := authCfg.withFreshConfigForRefresh(func(lockHeld bool) error {
+	err := authCfg.withFreshConfigForRefresh(func(lockErr error) error {
 		order = append(order, "fn")
 		return nil
 	})
@@ -746,7 +914,7 @@ func TestWithFreshConfigUnderLockPropagatesReloadError(t *testing.T) {
 	authCfg.reloadConfig = func() error { return sentinel }
 
 	fnRan := false
-	err := authCfg.withFreshConfigForRefresh(func(lockHeld bool) error {
+	err := authCfg.withFreshConfigForRefresh(func(lockErr error) error {
 		fnRan = true
 		return nil
 	})
@@ -759,7 +927,7 @@ func TestWithFreshConfigUnderLockPropagatesError(t *testing.T) {
 	authCfg := newTestAuthConfig(t)
 	sentinel := errors.New("boom")
 
-	err := authCfg.withFreshConfigForRefresh(func(lockHeld bool) error { return sentinel })
+	err := authCfg.withFreshConfigForRefresh(func(lockErr error) error { return sentinel })
 
 	require.ErrorIs(t, err, sentinel)
 }
@@ -791,16 +959,16 @@ func TestWithFreshConfigUnderLockProceedsWhenStateDirCannotBeCreated(t *testing.
 	t.Setenv("XDG_STATE_HOME", filepath.Join(file, "state"))
 
 	ran := false
-	observedLockHeld := true
-	err := authCfg.withFreshConfigForRefresh(func(lockHeld bool) error {
+	var observedLockErr error
+	err := authCfg.withFreshConfigForRefresh(func(lockErr error) error {
 		ran = true
-		observedLockHeld = lockHeld
+		observedLockErr = lockErr
 		return nil
 	})
 
 	require.NoError(t, err)
 	require.True(t, ran, "fn must still run when the state directory cannot be created")
-	require.False(t, observedLockHeld, "the lock cannot be held when its directory cannot be created")
+	require.Error(t, observedLockErr, "the lock cannot be held when its directory cannot be created")
 }
 
 func TestWithFreshConfigUnderLockSerializesInProcess(t *testing.T) {
@@ -816,7 +984,7 @@ func TestWithFreshConfigUnderLockSerializesInProcess(t *testing.T) {
 
 	for range goroutines {
 		wg.Go(func() {
-			_ = authCfg.withFreshConfigForRefresh(func(lockHeld bool) error {
+			_ = authCfg.withFreshConfigForRefresh(func(lockErr error) error {
 				n := active.Add(1)
 				for {
 					m := maxActive.Load()
@@ -1000,6 +1168,212 @@ func TestActiveTokenWithRefresh(t *testing.T) {
 		require.Len(t, refresher.RefreshCalls(), 2)
 	})
 
+	t.Run("adopts a credential another process stored when the refresh token is rejected", func(t *testing.T) {
+		// A peer that took a different lock file (for example, under a different XDG_STATE_HOME) can spend the same
+		// refresh token first and store its replacement in the shared store. The rejected process must adopt that
+		// replacement rather than delete it, whether or not it held its own lock.
+		tests := []struct {
+			name      string
+			lockErr   error
+			secure    bool
+			storePeer func(t *testing.T, authCfg *AuthConfig, credential gh.Credential)
+		}{
+			{
+				name:   "keyring storage with the lock held",
+				secure: true,
+				storePeer: func(t *testing.T, authCfg *AuthConfig, credential gh.Credential) {
+					setRefreshableKeyring(t, host, user, credential)
+				},
+			},
+			{
+				name:    "plaintext storage without the lock",
+				lockErr: errors.New("advisory locking unavailable"),
+				storePeer: func(t *testing.T, authCfg *AuthConfig, credential gh.Credential) {
+					authCfg.setRefreshableInConfig(host, user, credential)
+				},
+			},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				authCfg := newTestAuthConfig(t)
+				authCfg.acquireRefreshLock = func(ctx context.Context, path string) (func(), error) {
+					return func() {}, tt.lockErr
+				}
+				future := time.Now().Add(8 * time.Hour)
+				peer := gh.Credential{Token: "peer-access", RefreshToken: "peer-refresh", ExpiresAt: &future}
+				refresher := &ghmock.TokenRefresherMock{
+					RefreshFunc: func(refreshToken string, hostname string) (gh.RefreshableCredential, error) {
+						tt.storePeer(t, authCfg, peer)
+						return gh.RefreshableCredential{}, fmt.Errorf("server rejected token: %w", gh.ErrRefreshTokenInvalid)
+					},
+				}
+				authCfg.SetTokenRefresher(refresher)
+				loginRefreshableWithExpiry(t, authCfg, host, user, "old-access", "old-refresh", time.Now().Add(-time.Hour), tt.secure)
+
+				credential, status, err := authCfg.ActiveTokenWithRefresh(host)
+
+				require.NoError(t, err)
+				require.Equal(t, gh.RefreshStatusUnnecessary, status)
+				require.Equal(t, "peer-access", credential.Token)
+				require.Equal(t, "peer-refresh", credential.RefreshToken)
+				stored, _, err := authCfg.refreshableForUser(host, user)
+				require.NoError(t, err)
+				require.Equal(t, "peer-refresh", stored.RefreshToken)
+				require.Len(t, refresher.RefreshCalls(), 1)
+			})
+		}
+	})
+
+	t.Run("adopts a replacement stored while rechecking after the refresh token is rejected", func(t *testing.T) {
+		// The peer may still be writing its replacement when the server rejects our exchange, so the store is read
+		// again after short pauses before the credential is removed.
+		authCfg := newTestAuthConfig(t)
+		future := time.Now().Add(8 * time.Hour)
+		var pauses []time.Duration
+		authCfg.sleep = func(d time.Duration) {
+			pauses = append(pauses, d)
+			if d > 0 && len(pauses) == 2 {
+				setRefreshableKeyring(t, host, user, gh.Credential{Token: "peer-access", RefreshToken: "peer-refresh", ExpiresAt: &future})
+			}
+		}
+		authCfg.SetTokenRefresher(&ghmock.TokenRefresherMock{
+			RefreshFunc: func(refreshToken string, hostname string) (gh.RefreshableCredential, error) {
+				return gh.RefreshableCredential{}, fmt.Errorf("server rejected token: %w", gh.ErrRefreshTokenInvalid)
+			},
+		})
+		loginRefreshableWithExpiry(t, authCfg, host, user, "old-access", "old-refresh", time.Now().Add(-time.Hour), true)
+
+		credential, status, err := authCfg.ActiveTokenWithRefresh(host)
+
+		require.NoError(t, err)
+		require.Equal(t, gh.RefreshStatusUnnecessary, status)
+		require.Equal(t, "peer-access", credential.Token)
+		require.Len(t, pauses, 2)
+		stored, _, err := authCfg.refreshableForUser(host, user)
+		require.NoError(t, err)
+		require.Equal(t, "peer-refresh", stored.RefreshToken)
+	})
+
+	t.Run("skips the refresh when the lock file is inaccessible", func(t *testing.T) {
+		// A sandbox that mounts the state directory read-only would also block persisting the rotated credential,
+		// so gh must not spend the refresh token there and must keep presenting the current access token.
+		lockPath := filepath.Join("state", "gh", refreshLockFile)
+		tests := []struct {
+			name    string
+			lockErr error
+		}{
+			{name: "read-only lock file", lockErr: &fs.PathError{Op: "open", Path: lockPath, Err: syscall.EROFS}},
+			{name: "read-only state directory", lockErr: &fs.PathError{Op: "mkdir", Path: lockPath, Err: syscall.EROFS}},
+			{name: "permission denied", lockErr: &fs.PathError{Op: "open", Path: lockPath, Err: syscall.EACCES}},
+			{name: "operation not permitted", lockErr: &fs.PathError{Op: "open", Path: lockPath, Err: syscall.EPERM}},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				authCfg := newTestAuthConfig(t)
+				authCfg.acquireRefreshLock = func(ctx context.Context, path string) (func(), error) {
+					return nil, tt.lockErr
+				}
+				refresher := renewingRefresher()
+				authCfg.SetTokenRefresher(refresher)
+				loginRefreshableWithExpiry(t, authCfg, host, user, "old-access", "old-refresh", time.Now().Add(-time.Hour), false)
+
+				credential, status, err := authCfg.ActiveTokenWithRefresh(host)
+
+				require.ErrorIs(t, err, tt.lockErr)
+				require.Equal(t, gh.RefreshStatusSkipped, status)
+				require.Equal(t, "old-access", credential.Token)
+				require.Empty(t, refresher.RefreshCalls())
+
+				// The skip is reported once however many times it happens, so the user can fix the environment.
+				_, _, _ = authCfg.ActiveTokenWithRefresh(host)
+				warnings := authCfg.Warnings()
+				require.Len(t, warnings, 1)
+				require.Contains(t, warnings[0], fmt.Sprintf("token of account %s on %s", user, host))
+				require.Contains(t, warnings[0], ghConfig.StateDir())
+			})
+		}
+	})
+
+	t.Run("skips the refresh when the credential cannot be stored", func(t *testing.T) {
+		// Spending the refresh token where the renewed credential cannot be stored would leave the stored one unusable,
+		// so gh must check that it can store the credential first and keep presenting the current access token if not.
+		tests := []struct {
+			name         string
+			secure       bool
+			storageKind  string
+			breakStorage func(t *testing.T)
+		}{
+			{
+				name:        "keyring",
+				secure:      true,
+				storageKind: "keyring",
+				breakStorage: func(t *testing.T) {
+					stubKeyringSet(t, errors.New("access denied"))
+				},
+			},
+			{
+				name:        "plaintext",
+				storageKind: "plaintext",
+				breakStorage: func(t *testing.T) {
+					require.NoError(t, os.Chmod(filepath.Join(os.Getenv("GH_CONFIG_DIR"), "hosts.yml"), 0400))
+				},
+			},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				authCfg := newTestAuthConfig(t)
+				refresher := renewingRefresher()
+				authCfg.SetTokenRefresher(refresher)
+				loginRefreshableWithExpiry(t, authCfg, host, user, "old-access", "old-refresh", time.Now().Add(-time.Hour), tt.secure)
+				tt.breakStorage(t)
+
+				credential, status, err := authCfg.ActiveTokenWithRefresh(host)
+
+				require.Error(t, err)
+				require.Equal(t, gh.RefreshStatusSkipped, status)
+				require.Equal(t, "old-access", credential.Token)
+				require.Empty(t, refresher.RefreshCalls())
+				stored, _, err := authCfg.refreshableForUser(host, user)
+				require.NoError(t, err)
+				require.Equal(t, "old-refresh", stored.RefreshToken)
+				require.Len(t, authCfg.Warnings(), 1)
+				require.Contains(t, authCfg.Warnings()[0],
+					fmt.Sprintf("Skipped refreshing the token of account %s on %s because gh could not store credentials (%s): ", user, host, tt.storageKind))
+			})
+		}
+	})
+
+	t.Run("still refreshes when the lock is unavailable for other reasons", func(t *testing.T) {
+		// Only a lock file gh is not allowed to write signals a read-only environment. A filesystem without advisory
+		// locking, a contended lock, or an unrelated path error keeps the best-effort refresh without the lock.
+		tests := []struct {
+			name    string
+			lockErr error
+		}{
+			{name: "advisory locking unsupported", lockErr: syscall.ENOLCK},
+			{name: "lock contention timeout", lockErr: flock.ErrTimeout},
+			{name: "state directory path not a directory", lockErr: &fs.PathError{Op: "mkdir", Path: "state", Err: syscall.ENOTDIR}},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				authCfg := newTestAuthConfig(t)
+				authCfg.acquireRefreshLock = func(ctx context.Context, path string) (func(), error) {
+					return nil, tt.lockErr
+				}
+				refresher := renewingRefresher()
+				authCfg.SetTokenRefresher(refresher)
+				loginRefreshableWithExpiry(t, authCfg, host, user, "old-access", "old-refresh", time.Now().Add(-time.Hour), false)
+
+				_, status, err := authCfg.ActiveTokenWithRefresh(host)
+
+				require.NoError(t, err)
+				require.Equal(t, gh.RefreshStatusDone, status)
+				require.Len(t, refresher.RefreshCalls(), 1)
+				require.Empty(t, authCfg.Warnings())
+			})
+		}
+	})
+
 	t.Run("cannot refresh when no refresher is configured", func(t *testing.T) {
 		authCfg := newTestAuthConfig(t)
 		loginRefreshableWithExpiry(t, authCfg, host, user, "old-access", "old-refresh", time.Now().Add(-time.Hour), false)
@@ -1025,6 +1399,107 @@ func TestActiveTokenWithRefresh(t *testing.T) {
 		require.Equal(t, "plain-token", credential.Token)
 		require.Empty(t, refresher.RefreshCalls())
 	})
+}
+
+// This guards the plaintext storage check on every platform CI runs on, and is worth running on any new platform or
+// environment: another gh process may be writing hosts.yml at the same moment, and that alone must not make the check
+// fail and skip a refresh. The check must also leave the file and the ongoing write untouched.
+func TestCheckCredentialStorageWritableWhileConfigIsBeingWritten(t *testing.T) {
+	t.Run("writer in the same process", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Setenv("GH_CONFIG_DIR", dir)
+
+		path := filepath.Join(dir, "hosts.yml")
+
+		// Same flags go-gh uses to write the configuration, with the write already under way.
+		writer, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0600)
+		require.NoError(t, err)
+		defer writer.Close()
+		_, err = writer.WriteString("foo\n")
+		require.NoError(t, err)
+
+		// A concurrent check in another process, holding its own handle with the same flags
+		// checkCredentialStorageWritable uses.
+		other, err := os.OpenFile(path, os.O_WRONLY, 0)
+		require.NoError(t, err)
+		defer other.Close()
+
+		require.NoError(t, checkCredentialStorageWritable(false))
+
+		_, err = writer.WriteString("bar\n")
+		require.NoError(t, err)
+		require.NoError(t, writer.Close())
+		data, err := os.ReadFile(path)
+		require.NoError(t, err)
+		require.Equal(t, "foo\nbar\n", string(data))
+	})
+
+	t.Run("writer in another process", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Setenv("GH_CONFIG_DIR", dir)
+
+		path := filepath.Join(dir, "hosts.yml")
+
+		cmd := exec.Command(os.Args[0], "-test.run=^TestHelperProcessConfigWriter$")
+		cmd.Env = append(os.Environ(), "GH_WANT_HELPER_PROCESS=1", "GH_HELPER_CONFIG_PATH="+path)
+		cmd.Stderr = os.Stderr
+		stdin, err := cmd.StdinPipe()
+		require.NoError(t, err)
+		stdout, err := cmd.StdoutPipe()
+		require.NoError(t, err)
+		require.NoError(t, cmd.Start())
+		t.Cleanup(func() { _ = cmd.Process.Kill() })
+
+		// Wait until the child has written "foo\n" and still holds the file open.
+		childOut := bufio.NewReader(stdout)
+		line, err := childOut.ReadString('\n')
+		require.NoError(t, err)
+		require.Equal(t, "ready\n", line)
+
+		require.NoError(t, checkCredentialStorageWritable(false))
+
+		// Let the child write "bar\n" and exit.
+		require.NoError(t, stdin.Close())
+		_, err = io.Copy(io.Discard, childOut)
+		require.NoError(t, err)
+		require.NoError(t, cmd.Wait())
+
+		data, err := os.ReadFile(path)
+		require.NoError(t, err)
+		require.Equal(t, "foo\nbar\n", string(data))
+	})
+}
+
+// TestHelperProcessConfigWriter is not a real test. It is the child process of
+// TestCheckCredentialStorageWritableWhileConfigIsBeingWritten and writes the configuration the way go-gh does.
+func TestHelperProcessConfigWriter(t *testing.T) {
+	if os.Getenv("GH_WANT_HELPER_PROCESS") != "1" {
+		return
+	}
+
+	writer, err := os.OpenFile(os.Getenv("GH_HELPER_CONFIG_PATH"), os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0600)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if _, err := writer.WriteString("foo\n"); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	fmt.Println("ready")
+
+	// The parent closes stdin once it has run the check.
+	_, _ = io.Copy(io.Discard, os.Stdin)
+
+	if _, err := writer.WriteString("bar\n"); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if err := writer.Close(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	os.Exit(0)
 }
 
 func TestTokenForUserWithRefresh(t *testing.T) {
@@ -1082,4 +1557,11 @@ func TestTokenForUserWithRefresh(t *testing.T) {
 		require.Equal(t, gh.RefreshStatusInapplicable, status)
 		require.Empty(t, credential.Token)
 	})
+}
+
+func stubKeyringSet(t *testing.T, err error) {
+	t.Helper()
+	original := keyringSet
+	t.Cleanup(func() { keyringSet = original })
+	keyringSet = func(string, string, string) error { return err }
 }
