@@ -15,6 +15,7 @@ import (
 
 	"github.com/MakeNowJust/heredoc"
 	"github.com/cli/cli/v2/api"
+	fd "github.com/cli/cli/v2/internal/featuredetection"
 	"github.com/cli/cli/v2/internal/gh"
 	"github.com/cli/cli/v2/internal/ghinstance"
 	"github.com/cli/cli/v2/internal/ghrepo"
@@ -32,13 +33,15 @@ const (
 )
 
 type ApiOptions struct {
-	AppVersion    string
-	InvokingAgent string
-	BaseRepo      func() (ghrepo.Interface, error)
-	Branch        func() (string, error)
-	Config        func() (gh.Config, error)
-	HttpClient    func(api.HTTPClientOptions) (*http.Client, error)
-	IO            *iostreams.IOStreams
+	AppVersion        string
+	InvokingAgent     string
+	Detector          fd.Detector
+	BaseRepo          func() (ghrepo.Interface, error)
+	Branch            func() (string, error)
+	Config            func() (gh.Config, error)
+	HttpClient        func(api.HTTPClientOptions) (*http.Client, error)
+	FactoryHttpClient func() (*http.Client, error)
+	IO                *iostreams.IOStreams
 
 	Hostname            string
 	RequestMethod       string
@@ -63,13 +66,14 @@ type ApiOptions struct {
 
 func NewCmdApi(f *cmdutil.Factory, runF func(*ApiOptions) error) *cobra.Command {
 	opts := ApiOptions{
-		AppVersion:    f.AppVersion,
-		InvokingAgent: f.InvokingAgent,
-		BaseRepo:      f.BaseRepo,
-		Branch:        f.Branch,
-		Config:        f.Config,
-		HttpClient:    api.NewHTTPClient,
-		IO:            f.IOStreams,
+		AppVersion:        f.AppVersion,
+		InvokingAgent:     f.InvokingAgent,
+		BaseRepo:          f.BaseRepo,
+		Branch:            f.Branch,
+		Config:            f.Config,
+		HttpClient:        api.NewHTTPClient,
+		FactoryHttpClient: f.HttpClient,
+		IO:                f.IOStreams,
 	}
 
 	cmd := &cobra.Command{
@@ -214,10 +218,12 @@ func NewCmdApi(f *cmdutil.Factory, runF func(*ApiOptions) error) *cobra.Command 
 		Annotations: map[string]string{
 			"help:environment": heredoc.Docf(`
 				GH_TOKEN, GITHUB_TOKEN (in order of precedence): an authentication token for
-				%[1]sgithub.com%[1]s API requests.
+				API requests to %[1]sgithub.com%[1]s, a subdomain of %[1]sghe.com%[1]s, or %[1]sgithub.localhost%[1]s.
 
 				GH_ENTERPRISE_TOKEN, GITHUB_ENTERPRISE_TOKEN (in order of precedence): an
-				authentication token for API requests to GitHub Enterprise.
+				authentication token for API requests to GitHub Enterprise Server. %[1]sgh%[1]s treats
+				any host other than %[1]sgithub.com%[1]s, a subdomain of %[1]sghe.com%[1]s, or
+				%[1]sgithub.localhost%[1]s as a GitHub Enterprise Server host.
 
 				GH_HOST: make the request to a GitHub host other than %[1]sgithub.com%[1]s.
 			`, "`"),
@@ -310,6 +316,7 @@ func apiRun(opts *ApiOptions) error {
 	if err != nil {
 		return fmt.Errorf("unable to expand placeholder in path: %w", err)
 	}
+	endpoint := requestPath
 	method := opts.RequestMethod
 	requestHeaders := opts.RequestHeaders
 	var requestBody any
@@ -459,7 +466,11 @@ func apiRun(opts *ApiOptions) error {
 		}
 	}
 
-	return tmpl.Flush()
+	if err := tmpl.Flush(); err != nil {
+		return err
+	}
+	printEventListenHint(opts, host, method, endpoint)
+	return nil
 }
 
 var jsonContentTypeRE = regexp.MustCompile(`[/+]json(;|$)`)

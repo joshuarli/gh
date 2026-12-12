@@ -126,6 +126,11 @@ const (
 	RefreshStatusExpired = auth.RefreshStatusExpired
 	// RefreshStatusUnnecessary indicates that the token does not need to be refreshed.
 	RefreshStatusUnnecessary = auth.RefreshStatusUnnecessary
+	// RefreshStatusSkipped indicates that the token needed a refresh but gh did not attempt it because the environment
+	// does not allow it, for example when a sandbox makes gh's state directory read-only or denies writing the stored
+	// credential. The current token is used as is, and the refresh is expected to succeed once gh runs where it can write
+	// its state and credentials.
+	RefreshStatusSkipped = auth.RefreshStatusSkipped
 )
 
 // RefreshableCredential is an OAuth token pair that gh can renew, together with the expiration metadata returned by its
@@ -194,6 +199,10 @@ type AuthConfig interface {
 	// as when refreshing fails. The caller decides whether to use the returned credential.
 	ActiveTokenWithRefresh(hostname string) (credential Credential, refreshResult RefreshStatus, err error)
 
+	// Warnings returns the deduplicated warnings recorded so far in this process, such as a skipped token refresh, in
+	// the order they were first recorded. Callers are expected to show them to the user before gh exits.
+	Warnings() []string
+
 	// ActiveToken retrieves the active credential for the given hostname, searching environment variables, general
 	// configuration, and finally encrypted storage. It returns the last stored token as-is, including the current
 	// access token of a refreshable credential, and never contacts the token endpoint to refresh it. A caller that
@@ -256,6 +265,14 @@ type AuthConfig interface {
 	// It will remove the auth token from the encrypted storage if it exists there.
 	Logout(hostname, username string) error
 
+	// LogoutWithCredential reloads the selected user's credential under the refresh mutex and attempts
+	// the advisory lock on a best-effort basis, passing any lock error to beforeLogout. The supplied save
+	// function persists a replacement refreshable credential in the same storage under the refresh mutex,
+	// even if the advisory lock is unavailable, without reentering authentication operations.
+	// Local authentication is removed only if lookup and the callback succeed. The callback must not
+	// call other authentication operations that acquire the refresh lock.
+	LogoutWithCredential(hostname, username string, beforeLogout func(Credential, error, func(RefreshableCredential) error) error) error
+
 	// UsersForHost retrieves a list of users configured for a specific host.
 	UsersForHost(hostname string) []string
 
@@ -273,6 +290,8 @@ type AuthConfig interface {
 	// refresher depends on the plain HTTP client, which is only available once the command factory has assembled its
 	// dependencies.
 	SetTokenRefresher(refresher TokenRefresher)
+
+	SetRefreshLogCommand(command string)
 
 	// The following methods are only for testing and that is a design smell we should consider fixing.
 

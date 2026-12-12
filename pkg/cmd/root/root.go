@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/MakeNowJust/heredoc"
+	actionslock "github.com/cli/cli/v2/internal/actionslock/cmd/gh-actions-lock"
 	actionsCmd "github.com/cli/cli/v2/pkg/cmd/actions"
 	agentTaskCmd "github.com/cli/cli/v2/pkg/cmd/agent-task"
 	aliasCmd "github.com/cli/cli/v2/pkg/cmd/alias"
@@ -20,6 +21,7 @@ import (
 	copilotCmd "github.com/cli/cli/v2/pkg/cmd/copilot"
 	discussionCmd "github.com/cli/cli/v2/pkg/cmd/discussion"
 	"github.com/cli/cli/v2/pkg/cmd/factory"
+	eventCmd "github.com/cli/cli/v2/pkg/cmd/event"
 	gistCmd "github.com/cli/cli/v2/pkg/cmd/gist"
 	gpgKeyCmd "github.com/cli/cli/v2/pkg/cmd/gpg-key"
 	issueCmd "github.com/cli/cli/v2/pkg/cmd/issue"
@@ -198,10 +200,12 @@ func rootCommandBuilders(f *cmdutil.Factory, version, buildDate string) []rootCo
 
 	return []rootCommandBuilder{
 		{names: []string{"version"}, build: func() *cobra.Command { return versionCmd.NewCmdVersion(f, version, buildDate) }},
+		{names: []string{"actions-lock"}, build: newActionsLockCommand},
 		{names: []string{"actions"}, build: func() *cobra.Command { return actionsCmd.NewCmdActions(f) }},
 		{names: []string{"alias"}, build: func() *cobra.Command { return aliasCmd.NewCmdAlias(f) }},
 		{names: []string{"auth"}, build: func() *cobra.Command { return authCmd.NewCmdAuth(f) }},
 		{names: []string{"config"}, build: func() *cobra.Command { return configCmd.NewCmdConfig(f) }},
+		{names: []string{"event"}, build: func() *cobra.Command { return eventCmd.NewCmdEvent(f) }},
 		{names: []string{"gist"}, build: func() *cobra.Command { return gistCmd.NewCmdGist(f) }},
 		{names: []string{"gpg-key"}, build: func() *cobra.Command { return gpgKeyCmd.NewCmdGPGKey(f) }},
 		{names: []string{"completion"}, build: func() *cobra.Command { return completionCmd.NewCmdCompletion(f.IOStreams) }},
@@ -322,4 +326,36 @@ func addAliases(f *cmdutil.Factory, cmd *cobra.Command) error {
 	}
 
 	return nil
+}
+
+type ActionsLockExit int
+
+func (code ActionsLockExit) Error() string {
+	return fmt.Sprintf("actions-lock exited with status %d", code)
+}
+
+func newActionsLockCommand() *cobra.Command {
+	cmd := actionslock.NewCommand()
+	cmd.Long = strings.ReplaceAll(cmd.Long, "|", "`|`")
+	cmd.GroupID = "actions"
+	cmdutil.DisableAuthCheck(cmd)
+	cmd.DisableFlagParsing = true
+	cmd.PreRunE = nil
+	cmd.RunE = func(_ *cobra.Command, args []string) error {
+		if os.Getenv("GH_PATH") == "" {
+			path, err := os.Executable()
+			if err != nil {
+				return err
+			}
+			if err := os.Setenv("GH_PATH", path); err != nil {
+				return err
+			}
+			defer os.Unsetenv("GH_PATH")
+		}
+		if code := actionslock.Execute(args); code != 0 {
+			return ActionsLockExit(code)
+		}
+		return nil
+	}
+	return cmd
 }

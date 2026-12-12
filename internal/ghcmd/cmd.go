@@ -58,10 +58,21 @@ func Main() exitCode {
 	defer updateCancel()
 	var updateMessageChan chan *update.ReleaseInfo
 	var cmdFactory *cmdutil.Factory
+	var authCfg gh.AuthConfig
+	var logCommand string
+	defer func() {
+		if authCfg != nil {
+			printAuthWarnings(stderr, ioStreams.ColorScheme(), authCfg)
+		}
+	}()
 	cfgFunc := sync.OnceValues(func() (gh.Config, error) {
 		cfg, err := config.NewConfig()
 		if err != nil {
 			return nil, err
+		}
+		authCfg = cfg.Authentication()
+		if logCommand != "" {
+			authCfg.SetRefreshLogCommand(logCommand)
 		}
 		configureIOStreams(ioStreams, cfg, invokingAgent)
 		updateMessageChan = make(chan *update.ReleaseInfo, 1)
@@ -104,10 +115,16 @@ func Main() exitCode {
 		fmt.Fprintf(stderr, "failed to create root command: %s\n", err)
 		return exitError
 	}
+	logCommand = refreshCommandPath(rootCmd, expandedArgs)
+	if authCfg != nil {
+		authCfg.SetRefreshLogCommand(logCommand)
+	}
 	deferExecutablePathUntilPreRun(rootCmd, cmdFactory, resolveExecutablePath)
 
 	if cmd, err := rootCmd.ExecuteContextC(ctx); err != nil {
-		if err == cmdutil.SilentError {
+		if code, ok := errors.AsType[root.ActionsLockExit](err); ok {
+			return exitCode(code)
+		} else if err == cmdutil.SilentError {
 			return exitError
 		} else if err == cmdutil.PendingError {
 			return exitPending
@@ -224,6 +241,14 @@ func authRecoveryCommand(cfg gh.Config, httpErr api.HTTPError) string {
 	}
 
 	return fmt.Sprintf("gh auth login -h %s", hostname)
+}
+
+// printAuthWarnings writes each warning recorded by authCfg to w, prefixed with a warning icon.
+func printAuthWarnings(w io.Writer, cs *iostreams.ColorScheme, authCfg gh.AuthConfig) {
+	for _, warning := range authCfg.Warnings() {
+		// Indent continuation lines so a multi-line warning reads as one item.
+		fmt.Fprintf(w, "%s %s\n", cs.WarningIcon(), strings.ReplaceAll(warning, "\n", "\n  "))
+	}
 }
 
 func checkForUpdate(ctx context.Context, f *cmdutil.Factory, currentVersion string) (*update.ReleaseInfo, error) {
@@ -420,4 +445,19 @@ func executable(fallback string) string {
 	}
 
 	return exe
+}
+
+var refreshLogCommands = []string{
+	"gh auth git-credential",
+	"gh auth refresh", // While discovering the current token's scopes before re-authenticating.
+	"gh auth status",
+	"gh auth token",
+}
+
+func refreshCommandPath(rootCmd *cobra.Command, args []string) string {
+	c, _, err := rootCmd.Find(args)
+	if err == nil && c != nil && slices.Contains(refreshLogCommands, c.CommandPath()) {
+		return c.CommandPath()
+	}
+	return "other"
 }

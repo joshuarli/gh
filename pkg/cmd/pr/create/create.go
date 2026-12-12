@@ -25,6 +25,7 @@ import (
 	"github.com/cli/cli/v2/internal/ghrepo"
 	"github.com/cli/cli/v2/internal/prompter"
 	"github.com/cli/cli/v2/internal/text"
+	eventShared "github.com/cli/cli/v2/pkg/cmd/event/shared"
 	"github.com/cli/cli/v2/pkg/cmd/pr/shared"
 	"github.com/cli/cli/v2/pkg/cmdutil"
 	"github.com/cli/cli/v2/pkg/iostreams"
@@ -79,6 +80,8 @@ type CreateOptions struct {
 	BodyDir    string
 	AttachFlag *attachments.Flag
 	Assets     []attachments.UserAsset
+
+	InvokingAgent string
 }
 
 // creationRefs is an interface that provides the necessary information for creating a pull request in the API.
@@ -207,6 +210,7 @@ func NewCmdCreate(f *cmdutil.Factory, runF func(*CreateOptions) error) *cobra.Co
 		Browser:          f.Browser,
 		Prompter:         f.Prompter,
 		TitledEditSurvey: shared.TitledEditSurvey(&shared.UserEditor{Config: f.Config, IO: f.IOStreams}),
+		InvokingAgent:    f.InvokingAgent,
 	}
 
 	var bodyFile string
@@ -433,8 +437,7 @@ func createRun(opts *CreateOptions) error {
 	// TODO projectsV1Deprecation
 	// Remove this section as we should no longer need to detect
 	if opts.Detector == nil {
-		cachedClient := api.NewCachedHTTPClient(httpClient, time.Hour*24)
-		opts.Detector = fd.NewDetector(cachedClient, ctx.PRRefs.BaseRepo().RepoHost())
+		opts.Detector = fd.NewCachedDetector(httpClient, ctx.PRRefs.BaseRepo().RepoHost(), time.Hour*24)
 	}
 
 	projectsV1Support := opts.Detector.ProjectsV1()
@@ -1143,6 +1146,9 @@ func submitPR(opts CreateOptions, ctx CreateContext, state shared.IssueMetadataS
 		// failed create leaves the uploaded assets referenced by nothing, so
 		// that error reads first.
 		return errors.Join(uploadErr, err)
+	}
+	if opts.InvokingAgent != "" {
+		eventShared.PrintListenHint(opts.IO.ErrOut, opts.Detector, pr.URL)
 	}
 	return uploadErr
 }

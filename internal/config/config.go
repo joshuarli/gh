@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/cli/cli/v2/internal/gh"
 	"github.com/cli/cli/v2/internal/keyring"
@@ -35,6 +37,7 @@ const (
 	promptKey              = "prompt"
 	preferEditorPromptKey  = "prefer_editor_prompt"
 	expiringCredentialsKey = "expiring_credentials"
+	refreshLogPathKey      = "refresh_log_path"
 	spinnerKey             = "spinner"
 	userKey                = "user"
 	usersKey               = "users"
@@ -226,12 +229,44 @@ type AuthConfig struct {
 	// gh processes but not against goroutines sharing this single AuthConfig instance, so this mutex provides the
 	// in-process half of the mutual exclusion that keeps a rotating refresh token from being spent twice.
 	refreshMu sync.Mutex
+	// warningsMu guards warnings.
+	warningsMu sync.Mutex
+	// warnings collects deduplicated messages, such as a skipped token refresh, for the user to see before gh exits.
+	warnings []string
+	// sleep pauses between the re-reads that follow a rejected refresh token. It is nil in production, where
+	// credentialRotatedByPeer falls back to time.Sleep. Tests set it to a no-op so a rejection does not slow them down.
+	sleep func(time.Duration)
+	// getenv reads the environment variable that sets the refresh log path. It is nil in production, where
+	// refreshLogFilePath falls back to os.Getenv. Tests set it so the operator's environment cannot redirect the log.
+	getenv     func(string) string
+	logCommand atomic.Pointer[string]
+}
+
+// Warnings returns the deduplicated warnings recorded so far in this process, such as a skipped token refresh, in the
+// order they were first recorded. Callers are expected to show them to the user before gh exits.
+func (c *AuthConfig) Warnings() []string {
+	c.warningsMu.Lock()
+	defer c.warningsMu.Unlock()
+	return slices.Clone(c.warnings)
+}
+
+// addWarning records msg for Warnings unless an identical message was already recorded.
+func (c *AuthConfig) addWarning(msg string) {
+	c.warningsMu.Lock()
+	defer c.warningsMu.Unlock()
+	if !slices.Contains(c.warnings, msg) {
+		c.warnings = append(c.warnings, msg)
+	}
 }
 
 // SetTokenRefresher supplies the refresher used to renew tokens. Because Authentication returns a single shared
 // AuthConfig, a refresher set once remains available to every later caller.
 func (c *AuthConfig) SetTokenRefresher(refresher gh.TokenRefresher) {
 	c.refresher = refresher
+}
+
+func (c *AuthConfig) SetRefreshLogCommand(command string) {
+	c.logCommand.Store(&command)
 }
 
 // ActiveTokenType reports what kind of credential the active token is, so a
@@ -447,7 +482,7 @@ func (c *AuthConfig) Login(hostname, username, token, gitProtocol string, secure
 	// a refresh still waiting on the lock reloads afterwards, finds the refreshable record removed below, and bails
 	// without persisting. The lock is best effort, so login still proceeds when it is unavailable.
 	var insecureStorageUsed bool
-	err := c.withFreshConfigForRefresh(func(lockHeld bool) error {
+	err := c.withFreshConfigForRefresh(func(lockErr error) error {
 		var err error
 		insecureStorageUsed, err = c.login(hostname, username, token, gitProtocol, secureStorage)
 		return err
@@ -543,42 +578,67 @@ func (c *AuthConfig) SwitchUser(hostname, user string) error {
 func (c *AuthConfig) Logout(hostname, username string) error {
 	// Run under the shared refresh lock so logout wins any race with an in-flight refresh: a concurrent refresh
 	// cannot persist a rotated credential after logout has removed the account and reported success.
-	return c.withFreshConfigForRefresh(func(lockHeld bool) error {
-		users := c.UsersForHost(hostname)
-
-		// The user's per-user keyring records are not covered by removing config keys, so delete them explicitly.
-		// Historically the per-user token was only removed in the single-user branch, leaking it when logging out of a
-		// multi-user host.
-		_ = keyring.Delete(refreshableServiceName(hostname), username)
-		_ = keyring.Delete(keyringServiceName(hostname), username)
-
-		// If there is only one (or zero) users, then we remove the host
-		// and unset the keyring tokens.
-		if len(users) < 2 {
-			_ = c.cfg.Remove([]string{hostsKey, hostname})
-			_ = keyring.Delete(keyringServiceName(hostname), "")
-			return ghConfig.Write(c.cfg)
-		}
-
-		// Otherwise, we remove the user from this host
-		_ = c.cfg.Remove([]string{hostsKey, hostname, usersKey, username})
-
-		// This error is ignorable because we already know there is an active user for the host
-		activeUser, _ := c.ActiveUser(hostname)
-
-		// If the user we're removing isn't active, then we just write the config
-		if activeUser != username {
-			return ghConfig.Write(c.cfg)
-		}
-
-		// Otherwise we get the first user in the slice that isn't the user we're removing
-		switchUserIdx := slices.IndexFunc(users, func(n string) bool {
-			return n != username
-		})
-
-		// And activate them
-		return c.activateUser(hostname, users[switchUserIdx])
+	return c.withFreshConfigForRefresh(func(lockErr error) error {
+		return c.logout(hostname, username)
 	})
+}
+
+// LogoutWithCredential coordinates credential-dependent cleanup with concurrent refreshes.
+// Advisory locking is best effort, matching Logout. The callback receives the lock outcome
+// and can save a replacement refreshable credential under the refresh mutex before revoking it.
+// Callback failures retain the most recently saved credentials.
+func (c *AuthConfig) LogoutWithCredential(hostname, username string, beforeLogout func(gh.Credential, error, func(gh.RefreshableCredential) error) error) error {
+	if beforeLogout == nil {
+		return errors.New("logout credential callback is required")
+	}
+	return c.withFreshConfigForRefresh(func(lockErr error) error {
+		if !slices.Contains(c.UsersForHost(hostname), username) {
+			return fmt.Errorf("not logged in to %s account %s", hostname, username)
+		}
+		credential, err := c.TokenForUser(hostname, username)
+		if err != nil {
+			return err
+		}
+		save := func(renewed gh.RefreshableCredential) error {
+			if !credential.IsRefreshable() {
+				return errors.New("cannot replace a non-refreshable logout credential")
+			}
+			replacement := credentialFromRefreshable(renewed, credential.Source)
+			if err := validateRefreshableCredential(replacement); err != nil {
+				return err
+			}
+			return c.persistRefreshedCredential(hostname, username, replacement, credential.Source == gh.TokenSourceKeyring)
+		}
+		if err := beforeLogout(credential, lockErr, save); err != nil {
+			return err
+		}
+		return c.logout(hostname, username)
+	})
+}
+
+func (c *AuthConfig) logout(hostname, username string) error {
+	users := c.UsersForHost(hostname)
+
+	// Per-user keyring records are not covered by removing config keys.
+	_ = keyring.Delete(refreshableServiceName(hostname), username)
+	_ = keyring.Delete(keyringServiceName(hostname), username)
+
+	if len(users) < 2 {
+		_ = c.cfg.Remove([]string{hostsKey, hostname})
+		_ = keyring.Delete(keyringServiceName(hostname), "")
+		return ghConfig.Write(c.cfg)
+	}
+
+	_ = c.cfg.Remove([]string{hostsKey, hostname, usersKey, username})
+	activeUser, _ := c.ActiveUser(hostname)
+	if activeUser != username {
+		return ghConfig.Write(c.cfg)
+	}
+
+	switchUserIdx := slices.IndexFunc(users, func(n string) bool {
+		return n != username
+	})
+	return c.activateUser(hostname, users[switchUserIdx])
 }
 
 func (c *AuthConfig) invalidateToken(hostname string) {
@@ -836,6 +896,15 @@ var Options = []ConfigOption{
 		AllowedValues: []string{"enabled", "disabled"},
 		CurrentValue: func(c gh.Config, hostname string) string {
 			return c.ExpiringCredentials(hostname).Value
+		},
+	},
+	{
+		Key:          refreshLogPathKey,
+		Description:  "the file, or the directory to hold refresh.log, where gh keeps a local log of token refresh attempts to help diagnose sign-in problems; the log is off when empty",
+		DefaultValue: "",
+		Scope:        ConfigScopeGlobalOnly,
+		CurrentValue: func(c gh.Config, hostname string) string {
+			return c.GetOrDefault("", refreshLogPathKey).Unwrap().Value
 		},
 	},
 	{

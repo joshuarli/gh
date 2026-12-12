@@ -59,8 +59,6 @@ var tasks = map[string]func(string) error{
 
 		ldflags = fmt.Sprintf("-s -w %s", ldflags)
 
-		ldflags = fmt.Sprintf("-s -w %s", ldflags)
-
 		args := []string{"go", "build", "-trimpath"}
 		if buildTags != "" {
 			args = append(args, "-tags", buildTags)
