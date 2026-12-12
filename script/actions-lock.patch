@@ -1,0 +1,168 @@
+diff --git a/cmd/gh-actions-lock/reporoot_test.go b/cmd/gh-actions-lock/reporoot_test.go
+index 88f2bd6..fedfadc 100644
+--- a/cmd/gh-actions-lock/reporoot_test.go
++++ b/cmd/gh-actions-lock/reporoot_test.go
+@@ -6,6 +6,7 @@ import (
+ 	"testing"
+
+ 	"github.com/github/gh-actions-lock/internal/ghapi/httpmock"
++	"github.com/github/gh-actions-lock/internal/workflowfile"
+ 	"github.com/stretchr/testify/assert"
+ 	"github.com/stretchr/testify/require"
+ )
+@@ -25,6 +26,8 @@ func TestRun_RepoRootEnvWithoutGit(t *testing.T) {
+ 	for _, tt := range tests {
+ 		t.Run(tt.name, func(t *testing.T) {
+ 			dir := t.TempDir()
++			workflowfile.RepoSearchCeiling = filepath.Dir(dir)
++			t.Cleanup(func() { workflowfile.RepoSearchCeiling = "" })
+ 			write := func(rel, content string) {
+ 				full := filepath.Join(dir, rel)
+ 				require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
+diff --git a/cmd/gh-actions-lock/root.go b/cmd/gh-actions-lock/root.go
+index 7ffa9b9..0917a7a 100644
+--- a/cmd/gh-actions-lock/root.go
++++ b/cmd/gh-actions-lock/root.go
+@@ -8,6 +8,7 @@ import (
+ 	"os/signal"
+ 	"path/filepath"
+ 	"sort"
++	"strconv"
+ 	"strings"
+ 	"syscall"
+
+@@ -20,9 +21,10 @@ import (
+ 	"github.com/github/gh-actions-lock/internal/ui"
+ 	"github.com/github/gh-actions-lock/internal/workflowfile"
+ 	"github.com/spf13/cobra"
++	"github.com/spf13/pflag"
+ )
+
+-// execute runs the root command and returns an exit code.
++// Execute runs the root command and returns an exit code.
+ //
+ //   - 0: nothing to fix, or every finding was auto-fixed.
+ //   - 1: blocking findings remain (errSilent sentinel) — any invalid finding
+@@ -32,7 +34,7 @@ import (
+ //   - 2: tool failure (bad flag, IO error, network failure, malformed
+ //     lockfile, future-version refusal, panic, etc.). stdout may be empty
+ //     or partial; consumers should rely on stderr for diagnosis.
+-func execute() int {
++func Execute(args []string) int {
+ 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+ 	defer stop()
+ 	defer ui.CloseProgressTrace()
+@@ -40,7 +42,16 @@ func execute() int {
+ 		ui.New().Error("%s", err)
+ 		return 2
+ 	}
+-	err := newRootCmd(nil).ExecuteContext(ctx)
++	cmd := newRootCmd(nil)
++	cmd.SetArgs(append([]string{}, args...))
++	cmd.InitDefaultHelpFlag()
++	cmd.InitDefaultVersionFlag()
++	cmd.Flags().VisitAll(func(flag *pflag.Flag) {
++		if flag.Value.Type() == "bool" {
++			flag.Value = boolValue{flag.Value}
++		}
++	})
++	err := cmd.ExecuteContext(ctx)
+ 	switch {
+ 	case err == nil:
+ 		return 0
+@@ -143,6 +154,20 @@ func (e printedError) Unwrap() error { return e.error }
+
+ type resolverFunc func(hostname string, pool *pinpool.Pool) (*resolve.Resolver, error)
+
++// pflag 1.1 changed both boolean help and parse errors. Preserve the extension's 1.0 output.
++type boolValue struct{ pflag.Value }
++
++func (v boolValue) Set(s string) error {
++	if _, err := strconv.ParseBool(s); err != nil {
++		return err
++	}
++	return v.Value.Set(s)
++}
++
++func NewCommand() *cobra.Command {
++	return newRootCmd(nil)
++}
++
+ // newRootCmd returns the cobra command for the root `actions-lock` invocation.
+ // newResolver supplies the resolver builder; pass nil for production wiring.
+ func newRootCmd(newResolver resolverFunc) *cobra.Command {
+diff --git a/cmd/gh-actions-lock/run.go b/cmd/gh-actions-lock/run.go
+index b49affb..ff4971c 100644
+--- a/cmd/gh-actions-lock/run.go
++++ b/cmd/gh-actions-lock/run.go
+@@ -9,7 +9,6 @@ import (
+ 	"io"
+ 	"os"
+ 	"path/filepath"
+-	"runtime/debug"
+ 	"slices"
+ 	"sort"
+ 	"strings"
+@@ -742,14 +741,8 @@ func appendStaleWorkflowFindings(report *checks.Report, workflows []string, prun
+ 	}
+ }
+
+-// cliVersion returns the gh-actions-lock extension version embedded by the Go
+-// build system. Returns "(devel)" for local `go build` and a real version
+-// like "v0.1.2" when installed via `gh extension install`.
+ func cliVersion() string {
+-	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
+-		return info.Main.Version
+-	}
+-	return "unknown"
++	return vendoredVersion
+ }
+
+ // migrateLocalActions rewrites same-repo `./…` action refs in the workflow
+diff --git a/internal/workflowfile/workflowfile.go b/internal/workflowfile/workflowfile.go
+index 1ee6687..7a88bf1 100644
+--- a/internal/workflowfile/workflowfile.go
++++ b/internal/workflowfile/workflowfile.go
+@@ -562,6 +562,8 @@ func walkYAMLNodesDepth(node *yaml.Node, fn func(keyNode, valueNode *yaml.Node),
+ // checkout without `.git`. The workflow's directory must lie inside it.
+ const RepoRootEnv = "GH_ACTIONS_LOCK_REPO_ROOT"
+
++var RepoSearchCeiling string
++
+ // findRepoRoot returns the repository root containing startPath. It honours
+ // RepoRootEnv when set; otherwise it walks up for `.git` and returns "" with a
+ // nil error when none is found. A non-nil error means the override is unusable.
+@@ -578,7 +580,7 @@ func findRepoRoot(startPath string) (string, error) {
+ 			return absPath, nil
+ 		}
+ 		parent := filepath.Dir(absPath)
+-		if parent == absPath {
++		if parent == absPath || parent == RepoSearchCeiling {
+ 			return "", nil
+ 		}
+ 		absPath = parent
+diff --git a/internal/workflowfile/workflowfile_test.go b/internal/workflowfile/workflowfile_test.go
+index fbbfb26..4d26a3b 100644
+--- a/internal/workflowfile/workflowfile_test.go
++++ b/internal/workflowfile/workflowfile_test.go
+@@ -214,7 +214,10 @@ func TestScanSelfRepositoryActions_RecursiveClosure(t *testing.T) {
+ }
+
+ func TestScanSelfRepositoryActions_NoRepoRoot(t *testing.T) {
+-	scan := ScanSelfRepositoryActions(filepath.Join(t.TempDir(), "ci.yml"), []string{"$/actions/root"})
++	dir := t.TempDir()
++	RepoSearchCeiling = filepath.Dir(dir)
++	t.Cleanup(func() { RepoSearchCeiling = "" })
++	scan := ScanSelfRepositoryActions(filepath.Join(dir, "ci.yml"), []string{"$/actions/root"})
+
+ 	require.Len(t, scan.Errors, 1)
+ 	assert.Contains(t, scan.Errors[0], "not in a git repository")
+@@ -462,6 +465,8 @@ func TestFindRepoRoot_EnvOverride(t *testing.T) {
+ 	gitRepo := t.TempDir()
+ 	require.NoError(t, os.Mkdir(filepath.Join(gitRepo, ".git"), 0o755))
+ 	partial := t.TempDir()
++	RepoSearchCeiling = filepath.Dir(partial)
++	t.Cleanup(func() { RepoSearchCeiling = "" })
+ 	outside := t.TempDir()
+
+ 	tests := []struct {

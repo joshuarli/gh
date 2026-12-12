@@ -122,7 +122,9 @@ func Main() exitCode {
 	deferExecutablePathUntilPreRun(rootCmd, cmdFactory, resolveExecutablePath)
 
 	if cmd, err := rootCmd.ExecuteContextC(ctx); err != nil {
-		if err == cmdutil.SilentError {
+		if code, ok := errors.AsType[root.ActionsLockExit](err); ok {
+			return exitCode(code)
+		} else if err == cmdutil.SilentError {
 			return exitError
 		} else if err == cmdutil.PendingError {
 			return exitPending

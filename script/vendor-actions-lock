@@ -1,0 +1,46 @@
+#!/bin/sh
+set -eu
+
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+[ "$#" -eq 1 ] || { echo "usage: script/vendor-actions-lock vX.Y.Z" >&2; exit 2; }
+tag=$1
+git check-ref-format "refs/tags/$tag"
+case "$tag" in
+    *[!A-Za-z0-9._-]*) exit 2 ;;
+esac
+case "$tag" in
+    v[0-9]*) ;;
+    *) exit 2 ;;
+esac
+repo=https://github.com/github/gh-actions-lock
+dest=internal/actionslock
+mkdir -p .work/tmp
+tmp=$(mktemp -d .work/tmp/actions-lock.XXXXXXXX)
+cleanup() {
+    if [ -d "$tmp/old" ] && [ ! -e "$dest" ]; then
+        mv "$tmp/old" "$dest"
+    fi
+    rm -rf "$tmp"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+git init -q "$tmp/source"
+git -C "$tmp/source" fetch --quiet --no-tags --depth=1 "$repo.git" "refs/tags/$tag"
+commit=$(git -C "$tmp/source" rev-parse 'FETCH_HEAD^{commit}')
+git -C "$tmp/source" archive "$commit" LICENSE cmd internal test/scenarios docs/troubleshooting.md > "$tmp/source.tar"
+mkdir "$tmp/tree"
+tar -xf "$tmp/source.tar" -C "$tmp/tree"
+git apply --directory="$tmp/tree" script/actions-lock.patch
+cmd=$tmp/tree/cmd/gh-actions-lock
+rm "$cmd/main.go"
+fastermod --no-ignore --apply -F -e go '"github.com/github/gh-actions-lock/' '"github.com/cli/cli/v2/internal/actionslock/' "$tmp/tree"
+fastermod --no-ignore --apply -F 'package main' 'package actionslock' "$cmd"/*.go
+printf 'package actionslock\n\nconst vendoredVersion = "%s"\n' "$tag" > "$cmd/version.go"
+gofmt -w "$tmp/tree"
+printf '%s %s %s\n' "$repo" "$tag" "$commit" > "$tmp/tree/PROVENANCE"
+if [ -e "$dest" ]; then
+    mv "$dest" "$tmp/old"
+fi
+mv "$tmp/tree" "$dest"

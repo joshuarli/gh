@@ -8,7 +8,7 @@ This fork tracks `cli/cli` and removes selected features to keep the GitHub CLI 
 | --- | --- | --- |
 | Telemetry | Configuration, event recording, reporting, and telemetry commands | No telemetry configuration, collection, reporting, or commands |
 | Prompts | Survey plus alternate Charm and accessibility prompt implementations | Survey prompts only |
-| Extensions | Install, manage, discover, and run extensions | No extension system or extension commands |
+| Extensions | Install, manage, discover, and run extensions | No extension system or extension commands. Built-in [`gh actions-lock`](docs/actions-lock.md) replaces the `github/gh-actions-lock` extension |
 | Attestations | Attestation commands and supporting packages | No attestation commands or packages |
 | Codespaces | Codespace commands and supporting packages | No Codespaces commands or packages |
 | Skills | Skill commands and supporting packages | No skill commands or packages |

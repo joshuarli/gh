@@ -8,6 +8,7 @@ Notes for changing this tree. What the fork removes is in [AGENTS.md](../AGENTS.
 | --- | --- |
 | Find the relevant source package | [Project layout](project-layout.md) |
 | Install, build, and cross-compile | [Install](install.md) and [go.mod](../go.mod) |
+| Lock workflow dependencies or update the vendored command | [Actions lock](actions-lock.md) |
 | Publish a build of this fork | [Release](releasing.md) |
 | Design command syntax and terminal interactions | [Command-line syntax](command-line-syntax.md) and [Primer](primer/README.md) |
 | Implement or review commands, flags, help, and output | [Command development](command-development.md) |
