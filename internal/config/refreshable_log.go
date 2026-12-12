@@ -111,7 +111,7 @@ func (c *AuthConfig) startRefreshLog(expiresAt *time.Time, lockErr error, lockWa
 	entry := refreshLogEntry{
 		Event:    refreshLogEventStart,
 		Version:  build.Version,
-		Command:  c.refreshTelemetryCommand(),
+		Command:  c.refreshLogCommand(),
 		Lock:     refreshLockState(lockErr),
 		LockWait: refreshLogMillis(lockWait),
 	}

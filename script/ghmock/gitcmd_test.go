@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -218,9 +217,6 @@ func TestCmdGit(t *testing.T) {
 			assert.False(t, filepath.IsAbs(strings.TrimSpace(string(data))))
 		}},
 		{name: "SSH inherits an extended command deadline", run: func(t *testing.T, _ *state) {
-			if runtime.GOOS == "windows" {
-				t.Skip("uses a Unix test wrapper")
-			}
 			prepareGitRepo(t, "git@github.com:octo/hello.git")
 			gitPath, err := exec.LookPath("git")
 			require.NoError(t, err)
@@ -239,9 +235,6 @@ func TestCmdGit(t *testing.T) {
 			assert.WithinDuration(t, start.Add(2*time.Minute), deadline, 5*time.Second)
 		}},
 		{name: "SSH requests remain recorded when their helper is cancelled", run: func(t *testing.T, st *state) {
-			if runtime.GOOS == "windows" {
-				t.Skip("uses a Unix test wrapper")
-			}
 			prepareGitRepo(t, "git@github.com:octo/hello.git")
 			gitPath, err := exec.LookPath("git")
 			require.NoError(t, err)

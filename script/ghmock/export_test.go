@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -236,7 +235,7 @@ exit code: none, gh was still waiting for input, so ghmock stopped it
 				gitForTest(t, "--in", "main", "--", "worktree", "add", "--quiet", "../feature", "-b", "feature")
 				require.NoError(t, cmdWrite([]string{"feature/example.txt", "--text", "changed\n"}, io.Discard))
 				require.NoError(t, cmdWrite([]string{"feature/.notes", "--text", "hidden\n"}, io.Discard))
-				if runtime.GOOS != "windows" {
+				{
 					target, err := filepath.EvalSymlinks(filepath.Join(st.gitFixtureDir(), "work", "feature", "example.txt"))
 					require.NoError(t, err)
 					require.NoError(t, os.Symlink(target, filepath.Join(st.gitFixtureDir(), "work", "main", "link")))
@@ -321,7 +320,7 @@ exit code: none, gh was still waiting for input, so ghmock stopped it
 				data, err := os.ReadFile(filepath.Join(out, gitFixture, "work", "feature", ".notes"))
 				require.NoError(t, err)
 				assert.Equal(t, "hidden\n", string(data))
-				if runtime.GOOS != "windows" {
+				{
 					data, err := os.ReadFile(filepath.Join(out, gitFixture, "work", "main", "link"))
 					require.NoError(t, err)
 					assert.Equal(t, "changed\n", string(data))

@@ -64,7 +64,7 @@ func TestRefreshLogRecordsFailedRefresh(t *testing.T) {
 	authCfg := newTestAuthConfig(t)
 	loginRefreshableWithExpiry(t, authCfg, "github.com", "test-user", "old-access", "old-refresh", time.Now().Add(-time.Hour), false)
 	authCfg.SetTokenRefresher(failingRefresher())
-	authCfg.SetTelemetryCommand("gh api")
+	authCfg.SetRefreshLogCommand("gh api")
 	logPath := enableRefreshLog(t, authCfg)
 
 	_, _, err := authCfg.ActiveTokenWithRefresh("github.com")

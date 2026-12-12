@@ -106,8 +106,7 @@ are {enter} {tab} {space} {backspace} {esc} {up} {down} {left} {right}
 output alone does not mean a prompt is waiting. Use a short --timeout to
 inspect an unanswered prompt. The report retains raw terminal output and
 the screen before each --keys entry and at the end. stdout and stderr share
-the terminal, as they do for a user. Terminal input requires Unix; other
-modes are available on Windows.
+the terminal, as they do for a user.
 
 GraphQL responses are trimmed to the fields gh asks for, as GitHub does, so one
 stored response can serve gh versions that ask for different fields. Off-schema

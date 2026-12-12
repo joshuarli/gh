@@ -14,7 +14,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -1062,16 +1061,10 @@ version: "1"
 				executable, err := os.Executable()
 				require.NoError(t, err)
 				t.Setenv("PATH", filepath.Dir(executable)+string(os.PathListSeparator)+os.Getenv("PATH"))
-				if runtime.GOOS == "windows" {
-					t.Setenv("PATHEXT", ".EXE")
-				}
 				resolved, err := resolveBinary(filepath.Base(executable))
 				require.NoError(t, err)
 				assert.Equal(t, executable, resolved)
 				return
-			}
-			if runtime.GOOS == "windows" {
-				t.Skip("the fake gh wrapper needs /bin/sh")
 			}
 			// Neither should reach gh.
 			t.Setenv("GH_TOKEN", "caller-token")

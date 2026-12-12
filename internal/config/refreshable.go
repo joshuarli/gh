@@ -137,7 +137,7 @@ func (c *AuthConfig) withRefreshLock(fn func(lockErr error) error) error {
 	// Put the lock in the state directory, not the config directory. The config directory can be read-only: under nix
 	// home-manager and similar setups, managed config files are symlinked into the immutable nix store, so creating a
 	// lock file there always fails. The state directory is XDG's location for writable runtime state, home-manager
-	// leaves it writable, and gh already writes state there (state.yml, telemetry), so it is the safer bet.
+	// leaves it writable, and gh already writes state there (state.yml), so it is the safer bet.
 	u, lockErr := acquire(ctx, filepath.Join(ghConfig.StateDir(), refreshLockFile))
 	if lockErr == nil {
 		unlock = u
@@ -446,17 +446,13 @@ func (c *AuthConfig) refreshCredentialForUser(hostname, username string, credent
 	status := gh.RefreshStatusFailed
 
 	attempt := refreshAttempt{
-		outcome:      refreshOutcomeIncomplete,
-		lock:         refreshLockStateUnknown,
-		storage:      refreshStorageUnknown,
-		storageError: refreshStorageErrorNone,
+		outcome: refreshOutcomeIncomplete,
+		storage: refreshStorageUnknown,
 	}
-	defer func() { c.recordRefreshAttempt(hostname, attempt) }()
 	started := time.Now()
 
 	err := c.withRefreshLock(func(lockErr error) (err error) {
 		attempt.lockWait = time.Since(started)
-		attempt.lock = refreshLockState(lockErr)
 		lockHeld := lockErr == nil
 		c.startRefreshLog(credential.ExpiresAt, lockErr, attempt.lockWait)
 		defer func() { c.endRefreshLog(attempt, err) }()
@@ -533,7 +529,6 @@ func (c *AuthConfig) refreshCredentialForUser(hostname, username string, credent
 		})
 		if err != nil {
 			attempt.outcome = refreshOutcomeStorageUnwritable
-			attempt.storageError = refreshStorageErrorKind(err)
 			result = current
 			status = gh.RefreshStatusSkipped
 			storageKind := "plaintext"
@@ -577,9 +572,7 @@ func (c *AuthConfig) refreshCredentialForUser(hostname, username string, credent
 			// lock files while sharing the same keyring or hosts.yml. Re-read the store before giving up, and adopt
 			// a credential whose refresh token differs from the rejected one instead of deleting it. Its access token
 			// was just issued, so it is used as is, and the server decides whether it is still valid.
-			recheckStarted := time.Now()
 			rotated, ok := c.credentialRotatedByPeer(hostname, username, current.RefreshToken)
-			attempt.recheck = time.Since(recheckStarted)
 			if ok {
 				attempt.outcome = refreshOutcomeRejectedAdopted
 				result = rotated
@@ -637,7 +630,6 @@ func (c *AuthConfig) refreshCredentialForUser(hostname, username string, credent
 		})
 		if err != nil {
 			attempt.outcome = refreshOutcomePersistFailed
-			attempt.storageError = refreshStorageErrorKind(err)
 			// This is a dead-end because the old credential is no longer usable (due to refresh) and the new one is
 			// failed to store.
 			//
@@ -716,7 +708,7 @@ func (c *AuthConfig) warnRejectedKept(hostname, username string) {
 // It deliberately returns no error. The removal is cleanup on a path that has already failed: the refresh reports the
 // rejection either way, and the user has to sign in again whether or not the removal succeeds, so a removal error must
 // not replace the rejection the caller acts on. Callers of the refreshing token methods also drop returned errors, so
-// the error would never reach the user anyway. Instead, the outcome is recorded in telemetry and surfaced as a warning
+// the error would never reach the user anyway. Instead, the outcome is surfaced as a warning
 // either way. After a successful removal, the next request goes out unauthenticated and may fail in a way that does not
 // point at the lost credential. After a failed removal, the rejected credential keeps being presented without the user
 // knowing why.
@@ -731,7 +723,6 @@ func (c *AuthConfig) removeRejectedCredential(hostname, username string, secure 
 		return
 	}
 	attempt.outcome = refreshOutcomeRejectedRemoveFailed
-	attempt.storageError = refreshStorageErrorKind(err)
 	c.addWarning(fmt.Sprintf(
 		"The refresh token of account %s on %s was rejected, and gh could not remove the stored credential: %v. "+
 			"Run `gh auth login -h %s` to sign in again. If gh is running in a sandbox, it may not be allowed to "+

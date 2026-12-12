@@ -10,7 +10,6 @@ import (
 	"github.com/cli/cli/v2/api"
 	"github.com/cli/cli/v2/internal/attachments"
 	"github.com/cli/cli/v2/internal/gh"
-	"github.com/cli/cli/v2/internal/gh/ghtelemetry"
 	"github.com/cli/cli/v2/internal/ghrepo"
 	"github.com/cli/cli/v2/internal/prompter"
 	"github.com/cli/cli/v2/pkg/cmd/pr/shared"
@@ -33,13 +32,12 @@ type ReviewOptions struct {
 	ReviewType      api.PullRequestReviewState
 	Body            string
 
-	BodyDir     string
-	AttachFlag  *attachments.Flag
-	AttachEvent *attachments.TelemetryEvent
-	Assets      []attachments.UserAsset
+	BodyDir    string
+	AttachFlag *attachments.Flag
+	Assets     []attachments.UserAsset
 }
 
-func NewCmdReview(f *cmdutil.Factory, telemetry ghtelemetry.InvocationRecorder, runF func(*ReviewOptions) error) *cobra.Command {
+func NewCmdReview(f *cmdutil.Factory, runF func(*ReviewOptions) error) *cobra.Command {
 	opts := &ReviewOptions{
 		IO:         f.IOStreams,
 		HttpClient: f.HttpClient,
@@ -157,7 +155,6 @@ func NewCmdReview(f *cmdutil.Factory, telemetry ghtelemetry.InvocationRecorder, 
 			}
 
 			var err error
-			opts.AttachEvent = attachments.BeginTelemetry(telemetry, cmd.CommandPath(), opts.AttachFlag.Count())
 			opts.Assets, err = opts.AttachFlag.UserAssets()
 			if err != nil {
 				return err
@@ -238,7 +235,6 @@ func reviewRun(opts *ReviewOptions) error {
 		var body string
 		var uploadResult attachments.UploadResult
 		body, uploadResult, uploadErr = uploader.UploadAndAttach(context.Background(), reviewData.Body, opts.BodyDir, opts.Assets)
-		opts.AttachEvent.RecordOperations(uploadResult)
 		if uploadErr != nil && uploadResult.Uploaded == 0 {
 			return fmt.Errorf("%w\nno review was submitted", uploadErr)
 		}

@@ -62,7 +62,7 @@ func NewCmdPR(f *cmdutil.Factory) *cobra.Command {
 		cmdDiff.NewCmdDiff(f, nil),
 		cmdCheckout.NewCmdCheckout(f, nil),
 		cmdChecks.NewCmdChecks(f, nil),
-		cmdReview.NewCmdReview(f, telemetry, nil),
+		cmdReview.NewCmdReview(f, nil),
 		cmdMerge.NewCmdMerge(f, nil),
 		cmdUpdateBranch.NewCmdUpdateBranch(f, nil),
 		cmdReady.NewCmdReady(f, nil),

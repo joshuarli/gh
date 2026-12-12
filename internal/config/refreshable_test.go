@@ -1558,3 +1558,10 @@ func TestTokenForUserWithRefresh(t *testing.T) {
 		require.Empty(t, credential.Token)
 	})
 }
+
+func stubKeyringSet(t *testing.T, err error) {
+	t.Helper()
+	original := keyringSet
+	t.Cleanup(func() { keyringSet = original })
+	keyringSet = func(string, string, string) error { return err }
+}

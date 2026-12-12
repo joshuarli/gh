@@ -141,7 +141,7 @@ func renderLogEntry(entry chatCompletionChunkEntry, w io.Writer, io *iostreams.I
 
 				content := stripDiffFormat(choice.Delta.Content.String())
 
-				if err := renderFileContentAsMarkdown(args.Path, content, w, io); err != nil {
+				if err := renderFileContentAsMarkdown(args.Path.String(), content, w, io); err != nil {
 					fmt.Fprintf(io.ErrOut, "\nfailed to render viewed file content: %v\n\n", err)
 					fmt.Fprintln(io.ErrOut, content) // raw fallback
 				}
@@ -202,7 +202,7 @@ func renderLogEntry(entry chatCompletionChunkEntry, w io.Writer, io *iostreams.I
 
 				// NOTE: omit the delta.content since it's the same as thought
 				renderToolCallTitle(w, cs, "Thought", "")
-				if err := renderRawMarkdown(args.Thought, w, io); err != nil {
+				if err := renderRawMarkdown(args.Thought.String(), w, io); err != nil {
 					fmt.Fprintf(io.ErrOut, "\nfailed to render thought: %v\n", err)
 				}
 			case "report_progress":
@@ -212,9 +212,9 @@ func renderLogEntry(entry chatCompletionChunkEntry, w io.Writer, io *iostreams.I
 					continue
 				}
 
-				renderToolCallTitle(w, cs, "Progress update", cs.Bold(args.CommitMessage))
-				if args.PrDescription != "" {
-					if err := renderRawMarkdown(args.PrDescription, w, io); err != nil {
+				renderToolCallTitle(w, cs, "Progress update", cs.Bold(args.CommitMessage.String()))
+				if !args.PrDescription.Empty() {
+					if err := renderRawMarkdown(args.PrDescription.String(), w, io); err != nil {
 						fmt.Fprintf(io.ErrOut, "\nfailed to render PR description: %v\n", err)
 					}
 				}
@@ -235,7 +235,7 @@ func renderLogEntry(entry chatCompletionChunkEntry, w io.Writer, io *iostreams.I
 				}
 				renderToolCallTitle(w, cs, "Create", cs.Bold(relativeFilePath(args.Path.String())))
 
-				if err := renderFileContentAsMarkdown(args.Path, args.FileText, w, io); err != nil {
+				if err := renderFileContentAsMarkdown(args.Path.String(), args.FileText.String(), w, io); err != nil {
 					fmt.Fprintf(io.ErrOut, "\nfailed to render created file content: %v\n\n", err)
 					fmt.Fprintln(io.ErrOut, args.FileText)
 				}
@@ -246,7 +246,7 @@ func renderLogEntry(entry chatCompletionChunkEntry, w io.Writer, io *iostreams.I
 					continue
 				}
 
-				renderToolCallTitle(w, cs, "Edit", cs.Bold(relativeFilePath(args.Path)))
+				renderToolCallTitle(w, cs, "Edit", cs.Bold(relativeFilePath(args.Path.String())))
 				if err := renderFileContentAsMarkdown("output.diff", choice.Delta.Content.String(), w, io); err != nil {
 					fmt.Fprintf(io.ErrOut, "\nfailed to render str_replace diff: %v\n\n", err)
 					fmt.Fprintln(io.ErrOut, choice.Delta.Content.String())

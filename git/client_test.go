@@ -1096,9 +1096,9 @@ func TestClientToplevelDirReturnsRepositoryRootFromSubdirectory(t *testing.T) {
 }
 
 func TestClientToplevelDirReportsNonRepository(t *testing.T) {
-	// Given a client outside a Git repository
 	IsolateConfig(t)
 	client := Client{RepoDir: t.TempDir()}
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(client.RepoDir))
 
 	// When the top-level directory is requested
 	dir, err := client.ToplevelDir(t.Context())
@@ -1124,9 +1124,9 @@ func TestClientGitDirReturnsRepositoryMetadataDirectory(t *testing.T) {
 }
 
 func TestClientGitDirReportsNonRepository(t *testing.T) {
-	// Given a client outside a Git repository
 	IsolateConfig(t)
 	client := Client{RepoDir: t.TempDir()}
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(client.RepoDir))
 
 	// When the Git metadata directory is requested
 	dir, err := client.GitDir(t.Context())
@@ -1154,9 +1154,9 @@ func TestClientPathFromRootReturnsNestedPath(t *testing.T) {
 }
 
 func TestClientPathFromRootReturnsEmptyOutsideRepository(t *testing.T) {
-	// Given a client outside a Git repository
 	IsolateConfig(t)
 	client := Client{RepoDir: t.TempDir()}
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(client.RepoDir))
 
 	// When its path relative to a repository root is requested
 	dir := client.PathFromRoot(t.Context())

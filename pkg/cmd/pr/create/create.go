@@ -77,9 +77,9 @@ type CreateOptions struct {
 
 	DryRun bool
 
-	BodyDir     string
-	AttachFlag  *attachments.Flag
-	Assets      []attachments.UserAsset
+	BodyDir    string
+	AttachFlag *attachments.Flag
+	Assets     []attachments.UserAsset
 
 	InvokingAgent string
 }

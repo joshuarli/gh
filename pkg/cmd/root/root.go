@@ -20,6 +20,7 @@ import (
 	copilotCmd "github.com/cli/cli/v2/pkg/cmd/copilot"
 	discussionCmd "github.com/cli/cli/v2/pkg/cmd/discussion"
 	"github.com/cli/cli/v2/pkg/cmd/factory"
+	eventCmd "github.com/cli/cli/v2/pkg/cmd/event"
 	gistCmd "github.com/cli/cli/v2/pkg/cmd/gist"
 	gpgKeyCmd "github.com/cli/cli/v2/pkg/cmd/gpg-key"
 	issueCmd "github.com/cli/cli/v2/pkg/cmd/issue"
@@ -202,6 +203,7 @@ func rootCommandBuilders(f *cmdutil.Factory, version, buildDate string) []rootCo
 		{names: []string{"alias"}, build: func() *cobra.Command { return aliasCmd.NewCmdAlias(f) }},
 		{names: []string{"auth"}, build: func() *cobra.Command { return authCmd.NewCmdAuth(f) }},
 		{names: []string{"config"}, build: func() *cobra.Command { return configCmd.NewCmdConfig(f) }},
+		{names: []string{"event"}, build: func() *cobra.Command { return eventCmd.NewCmdEvent(f) }},
 		{names: []string{"gist"}, build: func() *cobra.Command { return gistCmd.NewCmdGist(f) }},
 		{names: []string{"gpg-key"}, build: func() *cobra.Command { return gpgKeyCmd.NewCmdGPGKey(f) }},
 		{names: []string{"completion"}, build: func() *cobra.Command { return completionCmd.NewCmdCompletion(f.IOStreams) }},

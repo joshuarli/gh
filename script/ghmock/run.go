@@ -13,7 +13,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -439,7 +438,7 @@ func resolveBinary(p string) (string, error) {
 	if info.IsDir() {
 		return "", fmt.Errorf("%s is a directory", abs)
 	}
-	if runtime.GOOS != "windows" && info.Mode()&0o111 == 0 {
+	if info.Mode()&0o111 == 0 {
 		return "", fmt.Errorf("%s is not executable", abs)
 	}
 	if err := checkBuildsDir(p, abs); err != nil {
@@ -541,7 +540,6 @@ func ghEnv(scratch, proxyURL string, opts runOptions) []string {
 		"no_proxy=",
 		"GH_NO_UPDATE_NOTIFIER=1",
 		"GH_NO_EXTENSION_UPDATE_NOTIFIER=1",
-		"GH_TELEMETRY=disabled",
 		"GH_SPINNER_DISABLED=1",
 		"GH_PAGER=cat",
 		"PAGER=cat",

@@ -14,3 +14,6 @@ Notes for changing this tree. What the fork removes is in [AGENTS.md](../AGENTS.
 | Write tests and validate changes | [Testing](testing.md) |
 | Work with API clients, host selection, and GHES capabilities | [API and hosts](api-and-hosts.md) |
 | Change API gateway routing | [`api_host`](api-host.md) and its [test harness](api-host-test-harness.md) |
+| Work on event listening | [Event listening preview](event-listen-preview.md) |
+| Run local agent evals | [Agent evals](../evals/README.md) |
+| Maintain automated issue triage | [Issue triage reports](issue-triage.md) |

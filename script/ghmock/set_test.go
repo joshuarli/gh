@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -625,9 +624,6 @@ func TestCmdSet(t *testing.T) {
 				require.NoError(t, os.WriteFile(path, data, 0o600))
 			}
 			if tt.symlink {
-				if runtime.GOOS == "windows" {
-					t.Skip("creating symlinks requires additional Windows privileges")
-				}
 				require.NoError(t, os.Symlink(t.TempDir(), filepath.Join(files, "link")))
 			}
 			args := make([]string, len(tt.args))

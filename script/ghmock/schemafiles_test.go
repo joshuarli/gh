@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -151,7 +150,7 @@ func TestSchemaSourceLocate(t *testing.T) {
 			data, err := os.ReadFile(got)
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantContent, string(data))
-			if tt.served != nil && runtime.GOOS != "windows" {
+			if tt.served != nil {
 				info, err := os.Stat(got)
 				require.NoError(t, err)
 				assert.Equal(t, os.FileMode(0o644), info.Mode().Perm(), "other users can read a download")
