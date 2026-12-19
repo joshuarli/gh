@@ -49,3 +49,4 @@ lcov.info
 # CodeQL scratch database (regenerated locally)
 codeql-db/
 *.sarif
+node_modules/
