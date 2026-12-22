@@ -1,14 +1,14 @@
 Prefix: GHCL
 Next: 12
 
-### GHCL-11 · P2 · Start the pure XSH gh with GH0: api and auth token/status
+### GHCL-11 · P2 · Finish the pure XSH gh credential and sharing edge after GH0
 
 - **Area:** XSH port
-- **Where:** docs/xsh-port.md; a new directory for the XSH implementation
-- **Problem:** gh is a Go program with a large dependency graph (Cobra, GraphQL clients, terminal rendering, YAML, keyring, gojq), and the fleet runs it on every host. The Laputa self-hosting fleet OS campaign needs a gh that is part of the XSH stack, and gh api with auth token and auth status covers 45% of the fleet's 1,170 invocations.
-- **Recommendation:** First settle how --jq is evaluated (the owned jaq as a library or subprocess, or an XSH evaluator of the subset the fleet uses), from the list of --jq expressions the fleet uses. Then implement api (REST, --paginate, -f/-F/--input, methods, --hostname, graphql) and auth token/status in XSH, sharing HTTP, OAuth and record-and-replay with iac. Test it differentially against the Go build on recorded exchanges, covering output, exit status, the HTTP 404 error text, pagination, host selection and token precedence.
+- **Where:** `xsh/`; docs/xsh-port.md
+- **Problem:** GH0 is implemented in `xsh/` with offline differential tests against the Go build: `gh api` (REST methods, `-f`/`-F`/`--input`, `--paginate`, `--slurp`, `--jq` through the owned jaq subprocess, `-H`, `-i`, `--hostname`, `--silent`, placeholders, GraphQL) and `gh auth token`/`auth status` with the Go fork's host selection and token precedence. What remains from the original request is credential lifecycle and cross-repository sharing: keyring/secure storage, refreshable or expiring credentials and automatic refresh, and factoring the HTTP/client/record-and-replay modules shared with iac's Google engine into a typed GitHub SDK that Niceforge can use. GH0 also leaves `--template`, `--cache`, `--verbose`, `--preview`, `--allow-escape-sequences`, `auth status --json`, OAuth scope/SSO hints, and terminal rendering out of scope.
+- **Recommendation:** Port the remaining credential storage and refresh path (or retire it explicitly), then share `xsh/lib/http.xsh` and the record-and-replay harness with iac through the typed GitHub SDK if the campaign still needs Niceforge reuse. Add only the remaining unsupported flags the fleet audit finds in use.
 - **Fix with:** architect
-- **Effort:** L
+- **Effort:** M
 
 ### GHCL-5 · P3 · Read remote details with fewer Git processes
 

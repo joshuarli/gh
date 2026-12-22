@@ -47,6 +47,15 @@ lint:
 test:
 	go test ./...
 
+.PHONY: xsh-test
+xsh-test: bin/gh
+	@command -v jaq >/dev/null 2>&1 || { printf 'xsh-test: jaq is required\n' >&2; exit 1; }
+	mkdir -p "$(CURDIR)/.work/tmp"
+	cd xsh && sh bootstrap/pinned xsh --version >/dev/null
+	cd xsh && sh bootstrap/pinned xsht --version >/dev/null
+	cd xsh && sh bootstrap/pinned xsht check bin lib tests
+	cd xsh && TMPDIR="$(CURDIR)/.work/tmp" sh bootstrap/pinned xsht test
+
 # For more information, see https://github.com/cli/cli/blob/trunk/acceptance/README.md
 .PHONY: acceptance
 acceptance:

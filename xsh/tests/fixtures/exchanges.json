@@ -1,0 +1,608 @@
+{
+  "no_requests": {
+    "listeners": ["127.0.0.1"],
+    "exchanges": []
+  },
+  "get_repo": {
+    "listeners": ["127.0.0.1"],
+    "exchanges": [
+      {
+        "status": 200,
+        "reason": "OK",
+        "headers": [
+          ["Content-Type", "application/json; charset=utf-8"],
+          ["X-Github-Request-Id", "get-1"]
+        ],
+        "body": "{\"full_name\":\"octo-org/octo-repo\",\"id\":1}",
+        "expect": {
+          "method": "GET",
+          "target": "/api/v3/repos/octo-org/octo-repo",
+          "headers": {
+            "host": "{{host0}}:{{port0}}",
+            "authorization": "token fake-enterprise-token",
+            "accept": "*/*",
+            "x-github-api-version": "2022-11-28",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "body": ""
+        }
+      }
+    ]
+  },
+  "post_issue": {
+    "listeners": ["127.0.0.1"],
+    "exchanges": [
+      {
+        "status": 201,
+        "reason": "Created",
+        "headers": [["Content-Type", "application/json; charset=utf-8"]],
+        "body": "{\"id\":123,\"title\":\"hello\"}",
+        "expect": {
+          "method": "POST",
+          "target": "/api/v3/repos/octo-org/octo-repo/issues",
+          "headers": {
+            "authorization": "token fake-enterprise-token",
+            "accept": "*/*",
+            "x-github-api-version": "2022-11-28",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "body": "{\"body\":\"world\",\"title\":\"hello\"}"
+        }
+      }
+    ]
+  },
+  "patch_issue": {
+    "listeners": ["127.0.0.1"],
+    "exchanges": [
+      {
+        "status": 200,
+        "reason": "OK",
+        "headers": [["Content-Type", "application/json; charset=utf-8"]],
+        "body": "{\"id\":123,\"title\":\"renamed\"}",
+        "expect": {
+          "method": "PATCH",
+          "target": "/api/v3/repos/octo-org/octo-repo/issues/123",
+          "headers": {
+            "authorization": "token fake-enterprise-token",
+            "accept": "*/*",
+            "x-github-api-version": "2022-11-28",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "body": "{\"title\":\"renamed\"}"
+        }
+      }
+    ]
+  },
+  "put_file": {
+    "listeners": ["127.0.0.1"],
+    "exchanges": [
+      {
+        "status": 200,
+        "reason": "OK",
+        "headers": [["Content-Type", "application/json; charset=utf-8"]],
+        "body": "{\"content\":{\"path\":\"README.md\"}}",
+        "expect": {
+          "method": "PUT",
+          "target": "/api/v3/repos/octo-org/octo-repo/contents/README.md",
+          "headers": {
+            "authorization": "token fake-enterprise-token",
+            "accept": "*/*",
+            "x-github-api-version": "2022-11-28",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "body": "{\"content\":\"aGVsbG8=\",\"message\":\"update readme\"}"
+        }
+      }
+    ]
+  },
+  "delete_issue": {
+    "listeners": ["127.0.0.1"],
+    "exchanges": [
+      {
+        "status": 204,
+        "reason": "No Content",
+        "headers": [],
+        "body": "",
+        "expect": {
+          "method": "DELETE",
+          "target": "/api/v3/repos/octo-org/octo-repo/issues/123",
+          "headers": {
+            "authorization": "token fake-enterprise-token",
+            "accept": "*/*",
+            "x-github-api-version": "2022-11-28",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "body": ""
+        }
+      }
+    ]
+  },
+  "fields_magic": {
+    "listeners": ["127.0.0.1"],
+    "exchanges": [
+      {
+        "status": 201,
+        "reason": "Created",
+        "headers": [["Content-Type", "application/json; charset=utf-8"]],
+        "body": "{\"ok\":true}",
+        "expect": {
+          "method": "POST",
+          "target": "/api/v3/repos/octo-org/octo-repo/issues",
+          "headers": {
+            "authorization": "token fake-enterprise-token",
+            "accept": "*/*",
+            "x-github-api-version": "2022-11-28",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "body": "{\"bool_false\":false,\"bool_true\":true,\"deep\":{\"a\":{\"b\":\"c\"}},\"empty\":[],\"files\":{\"myfile.txt\":{\"content\":\"from file\"}},\"items\":[{\"count\":1,\"name\":\"alpha\"},{\"count\":2,\"name\":\"beta\"}],\"nested\":{\"inner\":\"deep\"},\"nothing\":null,\"number\":42,\"raw\":\"string\",\"tags\":[\"one\",\"two\"]}"
+        }
+      }
+    ]
+  },
+  "input_file": {
+    "listeners": ["127.0.0.1"],
+    "exchanges": [
+      {
+        "status": 201,
+        "reason": "Created",
+        "headers": [["Content-Type", "application/json; charset=utf-8"]],
+        "body": "{\"created\":true}",
+        "expect": {
+          "method": "POST",
+          "target": "/api/v3/repos/octo-org/octo-repo/issues?extra=yes",
+          "headers": {
+            "authorization": "token fake-enterprise-token",
+            "accept": "*/*",
+            "x-github-api-version": "2022-11-28",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "body": "{\"title\":\"from file\",\"n\":1}"
+        }
+      }
+    ]
+  },
+  "input_stdin": {
+    "listeners": ["127.0.0.1"],
+    "exchanges": [
+      {
+        "status": 201,
+        "reason": "Created",
+        "headers": [["Content-Type", "application/json; charset=utf-8"]],
+        "body": "{\"created\":true}",
+        "expect": {
+          "method": "POST",
+          "target": "/api/v3/repos/octo-org/octo-repo/issues",
+          "headers": {
+            "authorization": "token fake-enterprise-token",
+            "accept": "*/*",
+            "x-github-api-version": "2022-11-28",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "body": "{\"title\":\"from stdin\"}"
+        }
+      }
+    ]
+  },
+  "paginate": {
+    "listeners": ["127.0.0.1"],
+    "exchanges": [
+      {
+        "status": 200,
+        "reason": "OK",
+        "headers": [
+          ["Content-Type", "application/json; charset=utf-8"],
+          ["Link", "<{{url0}}/api/v3/repos/octo-org/octo-repo/issues?page=2>; rel=\"next\""]
+        ],
+        "body": "[{\"id\":1}]",
+        "expect": {
+          "method": "GET",
+          "target": "/api/v3/repos/octo-org/octo-repo/issues?per_page=100",
+          "headers": {
+            "authorization": "token fake-enterprise-token",
+            "accept": "*/*",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "body": ""
+        }
+      },
+      {
+        "status": 200,
+        "reason": "OK",
+        "headers": [
+          ["Content-Type", "application/json; charset=utf-8"],
+          ["Link", "<{{url0}}/api/v3/repos/octo-org/octo-repo/issues?page=3>; rel=\"next\""]
+        ],
+        "body": "[{\"id\":2}]",
+        "expect": {
+          "method": "GET",
+          "target": "/api/v3/repos/octo-org/octo-repo/issues?page=2",
+          "headers": {
+            "authorization": "token fake-enterprise-token",
+            "accept": "*/*",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "body": ""
+        }
+      },
+      {
+        "status": 200,
+        "reason": "OK",
+        "headers": [["Content-Type", "application/json; charset=utf-8"]],
+        "body": "[{\"id\":3}]",
+        "expect": {
+          "method": "GET",
+          "target": "/api/v3/repos/octo-org/octo-repo/issues?page=3",
+          "headers": {
+            "authorization": "token fake-enterprise-token",
+            "accept": "*/*",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "body": ""
+        }
+      }
+    ]
+  },
+  "graphql_variables": {
+    "listeners": ["127.0.0.1"],
+    "exchanges": [
+      {
+        "status": 200,
+        "reason": "OK",
+        "headers": [["Content-Type", "application/json; charset=utf-8"]],
+        "body": "{\"data\":{\"repository\":{\"name\":\"octo-repo\"}}}",
+        "expect": {
+          "method": "POST",
+          "target": "/api/graphql",
+          "headers": {
+            "authorization": "token fake-enterprise-token",
+            "accept": "*/*",
+            "x-github-api-version": "2022-11-28",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "body": "{\"query\":\"query($owner: String!, $name: String!){repository(owner:$owner,name:$name){name}}\",\"variables\":{\"name\":\"octo-repo\",\"owner\":\"octo-org\"}}"
+        }
+      }
+    ]
+  },
+  "graphql_paginate": {
+    "listeners": ["127.0.0.1"],
+    "exchanges": [
+      {
+        "status": 200,
+        "reason": "OK",
+        "headers": [["Content-Type", "application/json; charset=utf-8"]],
+        "body": "{\"data\":{\"viewer\":{\"repositories\":{\"nodes\":[{\"name\":\"a\"}],\"pageInfo\":{\"hasNextPage\":true,\"endCursor\":\"CURSOR1\"}}}}}",
+        "expect": {
+          "method": "POST",
+          "target": "/api/graphql",
+          "headers": {
+            "authorization": "token fake-enterprise-token",
+            "accept": "*/*",
+            "x-github-api-version": "2022-11-28",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "body": "{\"query\":\"query($endCursor: String){viewer{repositories(first:100,after:$endCursor){nodes{name} pageInfo{hasNextPage endCursor}}}}\",\"variables\":{\"owner\":\"octo-org\"}}"
+        }
+      },
+      {
+        "status": 200,
+        "reason": "OK",
+        "headers": [["Content-Type", "application/json; charset=utf-8"]],
+        "body": "{\"data\":{\"viewer\":{\"repositories\":{\"nodes\":[{\"name\":\"b\"}],\"pageInfo\":{\"hasNextPage\":false,\"endCursor\":\"CURSOR2\"}}}}}",
+        "expect": {
+          "method": "POST",
+          "target": "/api/graphql",
+          "headers": {
+            "authorization": "token fake-enterprise-token",
+            "accept": "*/*",
+            "x-github-api-version": "2022-11-28",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "body": "{\"query\":\"query($endCursor: String){viewer{repositories(first:100,after:$endCursor){nodes{name} pageInfo{hasNextPage endCursor}}}}\",\"variables\":{\"endCursor\":\"CURSOR1\",\"owner\":\"octo-org\"}}"
+        }
+      }
+    ]
+  },
+  "jq": {
+    "listeners": ["127.0.0.1"],
+    "exchanges": [
+      {
+        "status": 200,
+        "reason": "OK",
+        "headers": [["Content-Type", "application/json; charset=utf-8"]],
+        "body": "[{\"name\":\"Mona\"},{\"name\":\"Hubot\"}]",
+        "expect": {
+          "method": "GET",
+          "target": "/api/v3/repos/octo-org/octo-repo/contributors",
+          "headers": {
+            "authorization": "token fake-enterprise-token",
+            "accept": "*/*"
+          },
+          "body": ""
+        }
+      }
+    ]
+  },
+  "headers": {
+    "listeners": ["127.0.0.1"],
+    "exchanges": [
+      {
+        "status": 200,
+        "reason": "OK",
+        "headers": [["Content-Type", "application/vnd.github.raw+json"]],
+        "body": "{\"raw\":true}",
+        "expect": {
+          "method": "GET",
+          "target": "/api/v3/repos/octo-org/octo-repo/readme",
+          "headers": {
+            "authorization": "token fake-enterprise-token",
+            "accept": "application/vnd.github.raw+json",
+            "x-test": "value"
+          },
+          "body": ""
+        }
+      }
+    ]
+  },
+  "include": {
+    "listeners": ["127.0.0.1"],
+    "exchanges": [
+      {
+        "status": 200,
+        "reason": "OK",
+        "headers": [
+          ["Content-Type", "application/json; charset=utf-8"],
+          ["X-Github-Request-Id", "inc-1"]
+        ],
+        "body": "{\"ok\":true}",
+        "expect": {
+          "method": "GET",
+          "target": "/api/v3/repos/octo-org/octo-repo",
+          "headers": {
+            "authorization": "token fake-enterprise-token",
+            "accept": "*/*"
+          },
+          "body": ""
+        }
+      }
+    ]
+  },
+  "hostname_api_host": {
+    "listeners": ["127.0.0.1"],
+    "exchanges": [
+      {
+        "status": 200,
+        "reason": "OK",
+        "headers": [["Content-Type", "application/json; charset=utf-8"]],
+        "body": "{\"login\":\"octocat\"}",
+        "expect": {
+          "method": "GET",
+          "target": "/api/v3/user",
+          "headers": {
+            "host": "{{host0}}:{{port0}}",
+            "authorization": "token fake-enterprise-token",
+            "accept": "*/*",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "body": ""
+        }
+      }
+    ]
+  },
+  "placeholders": {
+    "listeners": ["127.0.0.1"],
+    "exchanges": [
+      {
+        "status": 201,
+        "reason": "Created",
+        "headers": [["Content-Type", "application/json; charset=utf-8"]],
+        "body": "{\"id\":9}",
+        "expect": {
+          "method": "POST",
+          "target": "/api/v3/repos/octo-org/octo-repo/issues",
+          "headers": {
+            "authorization": "token fake-enterprise-token",
+            "accept": "*/*",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "body": "{\"title\":\"octo-org-octo-repo\"}"
+        }
+      }
+    ]
+  },
+  "not_found_json": {
+    "listeners": ["127.0.0.1"],
+    "exchanges": [
+      {
+        "status": 404,
+        "reason": "Not Found",
+        "headers": [["Content-Type", "application/json; charset=utf-8"]],
+        "body": "{\"message\":\"Not Found\"}",
+        "expect": {
+          "method": "GET",
+          "target": "/api/v3/repos/octo-org/missing",
+          "headers": {
+            "authorization": "token fake-enterprise-token"
+          },
+          "body": ""
+        }
+      }
+    ]
+  },
+  "not_found_text": {
+    "listeners": ["127.0.0.1"],
+    "exchanges": [
+      {
+        "status": 404,
+        "reason": "Not Found",
+        "headers": [["Content-Type", "text/plain; charset=utf-8"]],
+        "body": "Not Found",
+        "expect": {
+          "method": "GET",
+          "target": "/api/v3/repos/octo-org/missing-text",
+          "headers": {
+            "authorization": "token fake-enterprise-token"
+          },
+          "body": ""
+        }
+      }
+    ]
+  },
+  "malformed_json": {
+    "listeners": ["127.0.0.1"],
+    "exchanges": [
+      {
+        "status": 400,
+        "reason": "Bad Request",
+        "headers": [["Content-Type", "application/json; charset=utf-8"]],
+        "body": "{not json",
+        "expect": {
+          "method": "GET",
+          "target": "/api/v3/repos/octo-org/broken",
+          "headers": {
+            "authorization": "token fake-enterprise-token"
+          },
+          "body": ""
+        }
+      }
+    ]
+  },
+  "dropped": {
+    "listeners": ["127.0.0.1"],
+    "exchanges": [
+      {
+        "drop": true,
+        "expect": {
+          "method": "GET",
+          "target": "/api/v3/repos/octo-org/dropped",
+          "headers": {
+            "authorization": "token fake-enterprise-token"
+          },
+          "body": ""
+        }
+      }
+    ]
+  },
+  "redirect_cross_host": {
+    "listeners": ["127.0.0.1", "127.0.0.2"],
+    "exchanges": [
+      {
+        "listener": 0,
+        "status": 302,
+        "reason": "Found",
+        "headers": [["Location", "{{url1}}/api/v3/redirected"]],
+        "body": "",
+        "expect": {
+          "method": "GET",
+          "target": "/api/v3/repos/octo-org/octo-repo/redirect",
+          "headers": {
+            "host": "{{host0}}:{{port0}}",
+            "authorization": "token fake-enterprise-token"
+          },
+          "body": ""
+        }
+      },
+      {
+        "listener": 1,
+        "status": 200,
+        "reason": "OK",
+        "headers": [["Content-Type", "application/json; charset=utf-8"]],
+        "body": "{\"redirected\":true}",
+        "expect": {
+          "method": "GET",
+          "target": "/api/v3/redirected",
+          "headers": {
+            "host": "{{host1}}:{{port1}}",
+            "authorization": null
+          },
+          "body": ""
+        }
+      }
+    ]
+  },
+  "silent": {
+    "listeners": ["127.0.0.1"],
+    "exchanges": [
+      {
+        "status": 200,
+        "reason": "OK",
+        "headers": [["Content-Type", "application/json; charset=utf-8"]],
+        "body": "{\"hidden\":true}",
+        "expect": {
+          "method": "GET",
+          "target": "/api/v3/repos/octo-org/octo-repo",
+          "headers": {
+            "authorization": "token fake-enterprise-token"
+          },
+          "body": ""
+        }
+      }
+    ]
+  },
+  "auth_status_hosts": {
+    "listeners": ["127.0.0.1"],
+    "exchanges": [
+      {
+        "status": 200,
+        "reason": "OK",
+        "headers": [
+          ["Content-Type", "application/json; charset=utf-8"],
+          ["X-OAuth-Scopes", "repo, read:org"]
+        ],
+        "body": "{}",
+        "expect": {
+          "method": "GET",
+          "target": "/api/v3/",
+          "headers": {
+            "host": "{{host0}}:{{port0}}",
+            "authorization": "token gho_hoststoken",
+            "accept": "application/vnd.github.merge-info-preview+json, application/vnd.github.nebula-preview",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "body": ""
+        }
+      }
+    ]
+  },
+  "auth_status_env": {
+    "listeners": ["127.0.0.1"],
+    "exchanges": [
+      {
+        "status": 200,
+        "reason": "OK",
+        "headers": [["Content-Type", "application/json; charset=utf-8"]],
+        "body": "{\"data\":{\"viewer\":{\"login\":\"monalisa\"}}}",
+        "expect": {
+          "method": "POST",
+          "target": "/api/graphql",
+          "headers": {
+            "authorization": "token gho_envtoken",
+            "content-type": "application/json",
+            "graphql-features": "merge_queue",
+            "accept": "application/vnd.github.merge-info-preview+json, application/vnd.github.nebula-preview"
+          },
+          "body": "{\"query\":\"query UserCurrent{viewer{login}}\"}\n"
+        }
+      },
+      {
+        "status": 200,
+        "reason": "OK",
+        "headers": [
+          ["Content-Type", "application/json; charset=utf-8"],
+          ["X-OAuth-Scopes", "repo, read:org"]
+        ],
+        "body": "{}",
+        "expect": {
+          "method": "GET",
+          "target": "/api/v3/",
+          "headers": {
+            "authorization": "token gho_envtoken",
+            "accept": "application/vnd.github.merge-info-preview+json, application/vnd.github.nebula-preview",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "body": ""
+        }
+      }
+    ]
+  }
+}

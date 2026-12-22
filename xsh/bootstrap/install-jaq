@@ -1,0 +1,39 @@
+#!/bin/sh
+set -eu
+version=${JAQ_VERSION:?}
+release=${JAQ_RELEASE:?}
+machine=$(uname -m)
+case "$machine" in
+    x86_64)
+        asset=jaq-x86_64-unknown-linux-musl
+        sha=${JAQ_SHA256_X86_64:?}
+        ;;
+    aarch64|arm64)
+        asset=jaq-aarch64-unknown-linux-musl
+        sha=${JAQ_SHA256_AARCH64:?}
+        ;;
+    *)
+        printf 'unsupported architecture: %s\n' "$machine" >&2
+        exit 1
+        ;;
+esac
+runner_temp=${RUNNER_TEMP:?}
+dir="$runner_temp/jaq"
+archive="$dir.tar.xz"
+sums="$dir.sha256"
+cleanup() {
+    rm -f "$archive" "$sums"
+}
+trap cleanup EXIT
+trap 'cleanup; exit 129' HUP
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
+curl -fsSL "https://github.com/laputa-systems/jaq/releases/download/$release/$asset.tar.xz" -o "$archive"
+printf '%s  %s\n' "$sha" "$archive" > "$sums"
+sha256sum -c "$sums" > /dev/null
+mkdir -p "$dir"
+tar -xJf "$archive" -C "$dir"
+chmod 755 "$dir/$asset"
+ln -sf "$asset" "$dir/jaq"
+printf '%s\n' "$dir" >> "${GITHUB_PATH:?}"
+printf 'jaq %s installed in %s/jaq\n' "$version" "$dir"

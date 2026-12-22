@@ -34,3 +34,28 @@ jobs:
         with:
           go-version: 1.27.2
       - run: make test
+
+  xsh-test:
+    name: xsh-test
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      JAQ_VERSION: "3.2.0"
+      JAQ_RELEASE: "release-477b0407d558e61531336f9ac5040d200cf5d728"
+      JAQ_SHA256_X86_64: "47ab25725dd0dc99643bd3151b88fed7105a1ff45da247619f6debde17bd6765"
+      JAQ_SHA256_AARCH64: "27e723b7c95775511070d9e9c88206ed1b3fbec8ef1bc35d7b083d357b1a28ed"
+    defaults:
+      run:
+        shell: bash -euo pipefail {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: 1.27.2
+      - name: Install jaq ${{ env.JAQ_VERSION }}
+        run: sh xsh/bootstrap/install-jaq
+      - run: make xsh-test

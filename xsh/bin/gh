@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+self=$0
+while [ -L "$self" ]; do
+    link=$(readlink "$self")
+    case "$link" in
+        /*) self=$link ;;
+        *) self=$(dirname -- "$self")/$link ;;
+    esac
+done
+root=$(CDPATH='' cd -P -- "$(dirname -- "$self")/.." && pwd)
+exec sh "$root/bootstrap/pinned" xsh "$root/bin/gh.xsh" -- "$@"
