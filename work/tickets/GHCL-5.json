@@ -1,0 +1,16 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "joshuarli/gh",
+    "id": "GHCL-5"
+  },
+  "title": "Read remote details with fewer Git processes",
+  "priority": "P3",
+  "state": "open",
+  "problem": "`Remotes` runs `git remote -v` and then a separate `git config --get-regexp` to read resolved remote values. Repository-aware commands pay for both processes during remote discovery. Both commands are still issued in `Remotes`. Where: `git/client.go:157-185`.",
+  "recommendation": "Consolidate remote URL and resolved-value reads into fewer Git invocations while preserving URL rewrites, fetch and push URLs, and empty-config behavior.",
+  "scope": [
+    "git/client.go"
+  ]
+}
